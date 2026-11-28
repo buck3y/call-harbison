@@ -5,7 +5,7 @@ import intake from '../api/intake.js';
 import hq, { makeSession, computeStats } from '../api/hq.js';
 import { parseLead, deliver } from '../api/leads.js';
 import { authorized, normalizeStandard } from '../lib/shared-intake.js';
-import { installMockSupabase } from '../dev/mock-supabase.mjs';
+import { db, installMockSupabase } from '../dev/mock-supabase.mjs';
 
 const env = { CRM_INGEST_SECRET: 'test-secret-with-at-least-32-characters', HQ_PASSWORD: 'test-only-password' };
 const envelope = () => ({ version: 1, brand: 'harbison_standard', submission_id: randomUUID(), lead: {
@@ -58,6 +58,27 @@ test('both website inquiries appear in one HQ; filters, retries, details and sta
     const repeated = await call(intake, request);
     assert.equal(repeated.statusCode, 200);
     assert.equal(repeated.body.duplicate, true);
+    // Staff corrected the e-mail in HQ, then the sender repeats the inquiry: it is still stored, so it is still a
+    // success (it used to come back as 502 "CRM storage failed"), and the correction stays.
+    const lead = db.leads.find((l) => l.id === body.submission_id);
+    lead.email = 'corrected-by-staff@example.test';
+    const afterEdit = await call(intake, request);
+    assert.deepEqual([afterEdit.statusCode, afterEdit.body.stored, afterEdit.body.duplicate], [200, true, true]);
+    assert.equal(db.leads.filter((l) => l.id === body.submission_id).length, 1);
+    assert.equal(lead.email, 'corrected-by-staff@example.test', 'a repeat never overwrites what staff changed');
+    // A different inquiry sent under the same id is a conflict (409), not a storage failure, and replaces nothing.
+    const realError = console.error;
+    console.error = () => {};
+    try {
+      const other = await call(intake, { ...request, body: { ...body, lead: { ...body.lead, email: 'someone.else@example.test', message: 'A different inquiry' } } });
+      assert.deepEqual([other.statusCode, other.body.ok, other.body.stored], [409, false, false]);
+      // The same id on a lead from the public form: also a conflict.
+      lead.form_type = 'options';
+      const foreign = await call(intake, request);
+      assert.deepEqual([foreign.statusCode, foreign.body.stored], [409, false]);
+    } finally { console.error = realError; }
+    Object.assign(lead, { email: 'buyer@example.test', form_type: 'harbison_standard' });
+    assert.match(lead.notes, /Financing status: Preapproved/);
 
     const seller = parseLead({ address: '456 Example St', name: 'Shared Test Seller', phone: '6615550101', form_type: 'options', consent_response: true }).lead;
     assert.equal((await deliver(seller, env)).ok, true);
