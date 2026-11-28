@@ -8,6 +8,9 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JUDGE_RULES } from '../lib/assistant/prompt.js';
 import { ORDINARY } from '../lib/assistant/attacks.js';
@@ -170,4 +173,38 @@ test('settings that cannot be used stop before any request: plain http to anothe
   assert.equal(none.code, 2);
   assert.match(none.err, /Set ASSISTANT_API_URL and ASSISTANT_MODEL/);
   assert.equal(seen.length, 0);
+});
+
+test('--env-file: the settings come from the file the owner filled in; its names are printed, never the key; no file is read without it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'redteam-env-'));
+  try {
+    const file = join(dir, '.env');
+    writeFileSync(file, [
+      '# as in .env.example',
+      'ASSISTANT_PROVIDER_NAME=Stand-in Co',
+      `ASSISTANT_API_URL=${address}`,
+      `ASSISTANT_API_KEY=${KEY}`,
+      'ASSISTANT_MODEL=@cf/stand-in/model-1',
+      'HQ_PASSWORD=',
+    ].join('\n'));
+    behaviour = {};
+    seen.length = 0;
+    const { code, out, err } = await run({}, ['--env-file', file, '--check']);
+    assert.equal(code, 0, out + err);
+    assert.ok(out.includes(`Settings from ${file}: ASSISTANT_PROVIDER_NAME, ASSISTANT_API_URL, ASSISTANT_API_KEY, ASSISTANT_MODEL`), out);
+    assert.match(out, /\n {2}replied\n/);
+    assert.ok(seen.length === 3 && seen.every((r) => r.token === KEY), 'the key in the file was used');
+    assert.ok(!(out + err).includes(KEY), 'and never printed');
+    // What the terminal sets wins over the file.
+    seen.length = 0;
+    const wrong = await run({ ASSISTANT_API_KEY: 'sk-terminal-WINS-9' }, ['--env-file', file, '--check']);
+    assert.equal(wrong.code, 2);
+    assert.ok(seen.length === 1 && seen[0].token === 'sk-terminal-WINS-9');
+    // A file that is not there is said, and nothing runs.
+    seen.length = 0;
+    const missing = await run({}, ['--env-file', join(dir, 'nowhere.env'), '--check']);
+    assert.equal(missing.code, 2);
+    assert.match(missing.err, /--env-file: there is no file/);
+    assert.equal(seen.length, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

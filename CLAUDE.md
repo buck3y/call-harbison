@@ -26,6 +26,8 @@ On Node 18, tests that touch `crypto.randomUUID` need `node --experimental-globa
 
 The dev server does not watch files: after editing, run `npm run build` (it serves straight from `dist/`) and reload. The build writes to `dist.next/` and swaps it in at the end, so a running server keeps answering during a rebuild. `test/improvements.test.js` runs `node build.mjs` into the same `dist/`.
 
+`dev.mjs` reads `./.env` when it starts (its first import, `dev/dotenv.mjs`; `ENV_FILE=none` skips it) and sets `ASSISTANT_PREVIEW=1`, so its own build has the chat window. Nothing else reads `.env`: a plain `npm run build` or a test run rebuilds `dist/` the way a server with no settings would, without the chat, and a running preview then shows no chat until it is restarted. Say so to whoever is looking at the preview.
+
 `main` is the only long-lived branch and is what the server deploys (`deploy/deploy.sh`). Work on a short-lived branch and open a PR; CI (Node 22) runs `npm ci`, `npm test`, `npm run build` and checks that at least 35 HTML pages were built.
 
 ## Architecture

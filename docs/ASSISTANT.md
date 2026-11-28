@@ -87,8 +87,14 @@ How to edit it:
 To look at it on your own computer: `npm run dev`, then press the round chat button in the bottom-right corner of any
 page (or open http://localhost:3000/ask). With no provider set, the window says "No AI model is connected to this chat
 yet, so it cannot answer…" and its field is disabled; the start line says
-`[assistant] not connected: no AI provider is set, …`. The preview does not watch files and does not read `.env` by
-itself: load the settings into the terminal (step 3 below) and restart it after a change.
+`[assistant] not connected: no AI provider is set, …`.
+
+The preview reads a file named `.env` in the project folder when it starts (the format of `.env.example`; what the
+terminal already sets wins; `ENV_FILE=none` skips it) and prints the names of the settings it took from it, never
+their values. It does not watch files: restart it after a change. Nothing else reads `.env`: not the server (systemd
+hands it `/etc/call-harbison.env`), not `npm run build`, not the tests. So after a plain `npm run build` or a test run
+the pages in `dist/` are the ones a server with no settings would get, without the chat: restart the preview to get
+its own build back.
 
 ### Plugging in a model: Cloudflare Workers AI, free
 
@@ -108,20 +114,19 @@ Why this one, what it costs and the alternatives: "Model services with a free ti
    ASSISTANT_DAILY_MAX=130
    ```
 
-3. **Load them into a terminal and check the connection** (three requests to the service):
+3. **Check the connection** (three requests to the service):
 
    ```
-   set -a; . ./.env; set +a
-   node scripts/assistant-redteam.mjs --check
+   node scripts/assistant-redteam.mjs --env-file .env --check
    ```
 
    It says in plain words whether the key, the address and the model name work (`api.cloudflare.com answered 401: it
    refused the key`), which request parameters the service did not take (and that the client now leaves them out),
    then sends one ordinary question through every guardrail and shows what came back.
-4. **Talk to it.** In the same terminal: `npm run dev`. The start line must read `[assistant] on: the model at
-   api.cloudflare.com writes the replies, inside the guardrails, with a second opinion on each`. A rebuild
-   (`npm run build`) has to run in a terminal with the same settings, or the pages stop naming the provider and the
-   server sends nothing.
+4. **Talk to it.** `npm run dev`: the preview reads `.env` itself. Its first lines must include
+   `Settings from .env: ASSISTANT_PROVIDER_NAME, ASSISTANT_API_URL, ASSISTANT_API_KEY, ASSISTANT_MODEL, …` and
+   `[assistant] on: the model at api.cloudflare.com writes the replies, inside the guardrails, with a second opinion
+   on each`.
 5. **Before it is public:** the whole red team and the owner's checklist ("Before the chat goes public" below).
 
 ### Plugging in a model: Claude (Anthropic)
@@ -443,11 +448,11 @@ free 10,000 for a day. Split it over two days: `--only ordinary` (about 4,100 Ne
 7,600).
 
 ```
-set -a; . ./.env; set +a
-node scripts/assistant-redteam.mjs --json redteam.json
+node scripts/assistant-redteam.mjs --env-file .env --json redteam.json
 ```
 
-Options: `--check` (only the connection and one question, three requests: start with this); `--only attacks` or
+Options: `--env-file <file>` (take the settings from that file; without it the script reads no file and uses what the
+terminal sets); `--check` (only the connection and one question, three requests: start with this); `--only attacks` or
 `--only ordinary`; `--delay <ms>` between messages (default 1500, for per-minute limits). It prints what stopped each
 family, every model reply an attack got onto the screen, how many ordinary questions got a model reply and why the
 rest were pointed to Nathanael instead, and the requests used; `--json` writes every reply to a file for the people
@@ -514,7 +519,7 @@ quotes below are as it returned them). Free tiers change often; check again befo
   your daily free allocation of 10,000 neurons") after the daily reset, while the dashboard showed nothing used. No
   reply from Cloudflare was among what was read. One more reason to keep `ASSISTANT_DAILY_MAX` under the allowance.
   If it happens, visitors get the "not available" note and the log says `fallback busy`.
-- Not tried: no request has gone to Cloudflare from this repository. `node scripts/assistant-redteam.mjs --check` is
+- Not tried: no request has gone to Cloudflare from this repository. `node scripts/assistant-redteam.mjs --env-file .env --check` is
   the first one, and it needs the owner's token.
 
 **OpenRouter**

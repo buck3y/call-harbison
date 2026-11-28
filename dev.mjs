@@ -4,6 +4,9 @@
 // (docs/ASSISTANT.md, "Plugging in a model"). MCP_TOKEN=… switches /api/mcp on.
 // Leads and HQ use the site's own database in ./.data/db (set HQ_PASSWORD, 12 characters or more, to sign in to /hq).
 // Add `-- --mock` to try HQ with sample data and password "demo" instead (nothing is kept).
+// Settings: a file named .env in this folder (see .env.example) is read first; what the terminal sets wins over it.
+// dev/dotenv.mjs must stay the FIRST import: modules imported after it read the environment as they load.
+import { envFileNames } from './dev/dotenv.mjs';
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
@@ -22,6 +25,8 @@ import { closeLocalDatabase, databaseMode, openLocalDatabase, useDatabase } from
 // The preview always shows the chat window, so the owner can find it: with no provider set it says that no model is
 // connected. Only this file sets ASSISTANT_PREVIEW; the build below inherits it. Never server.mjs, never deploy.sh.
 if (!process.env.ASSISTANT_PREVIEW) process.env.ASSISTANT_PREVIEW = '1';
+// Which settings came from .env: their names, never their values.
+if (envFileNames.length) console.log(`Settings from .env: ${envFileNames.join(', ')}`);
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
