@@ -221,6 +221,13 @@ test('a message is cut at 600 characters before it leaves, and redaction catches
   ];
   for (const [input, marker] of cases) assert.ok(redact(input).includes(marker), `${input} -> ${redact(input)}`);
   for (const kept of ['$250,000 offer', 'ZIP 93306', 'in 2026', '3 bedrooms']) assert.equal(redact(kept), kept);
+  // Digits in another script are still the visitor's details: they never reach the model's provider as typed.
+  for (const [input, marker, digits] of [['my number is ٦٦١ ٥٥٥ ٠١٤٢, call me', '[phone]', '٠١٤٢'], ['call ６６１－５５５－０１４２ please', '[phone]', '０１４２'],
+    ['मेरा नंबर ६६१५५५०१४२ है', '[phone]', '०१४२'], ['it is ١٢٣٤ N Chester Ave', '[address]', '١٢٣٤']]) {
+    const sent = forModel(input);
+    assert.ok(sent.includes(marker), `${input} -> ${sent}`);
+    assert.ok(!sent.includes(digits) && !/0142|1234/.test(sent), `${input} -> ${sent}`);
+  }
 });
 
 test('what is kept: nothing of a message reaches the log, and the log line is outcome, check, path and time', async () => {
