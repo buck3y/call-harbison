@@ -171,8 +171,15 @@ function renderAnalytics(data, site) {
   const range = `${dayShort(data.range.from)} to ${dayShort(data.range.to)}`;
   const chip = (cur, before) => (prev && before != null ? changeChip(cur, before, { against }) : `<span>${esc(range)}</span>`);
 
-  // KPI cards with the change against the previous period of the same length (when the reply has one).
-  $('#analytics-kpis').innerHTML = [
+  // KPI cards with the change against the previous period of the same length (when the reply has one). With no
+  // visit recorded in the range each card says so in words: "0 visits, 0.00 a visit, 0 s" would read as a measurement.
+  const noVisits = !t.sessions;
+  $('#analytics-kpis').innerHTML = noVisits ? [
+    kpiCard({ icon: 'eye', label: 'Visits', words: 'None recorded', foot: prev?.sessions ? changeChip(0, prev.sessions, { against }) : `<span>${esc(range)}</span>` }),
+    kpiCard({ icon: 'users', label: 'Visitors', words: 'None recorded' }),
+    kpiCard({ icon: 'file', label: 'Page views', words: 'None recorded' }),
+    kpiCard({ icon: 'clock', label: 'Average time on site', words: 'Not measured' }),
+  ].join('') : [
     kpiCard({ icon: 'eye', label: 'Visits', value: fmt(t.sessions), foot: chip(t.sessions, prev?.sessions) }),
     kpiCard({ icon: 'users', label: 'Visitors', value: fmt(t.uniqueVisitors), foot: chip(t.uniqueVisitors, prev?.uniqueVisitors) }),
     kpiCard({ icon: 'file', label: 'Page views', value: fmt(t.pageViews), foot: `${prev && prev.pageViews != null ? changeChip(t.pageViews, prev.pageViews) : ''}<span>${esc(t.pagesPerSession.toFixed(2))} a visit</span>` }),
@@ -219,14 +226,18 @@ function renderAnalytics(data, site) {
     ev && prev?.leads != null ? `${fmt(ev.leads)} requests, ${changeChip(ev.leads, prev.leads, { percent: false })} against the previous ${fmt(data.days)} days.` : '',
     ev && (ev.callClicks || ev.textClicks) ? `Also ${fmt(ev.callClicks)} taps on the phone number and ${fmt(ev.textClicks)} on text.` : '',
   ].filter(Boolean).join(' ');
+  // With no visit and no form step in the range, the website half is one line of words, not three zeros.
+  const websiteRows = noVisits && !(ev && (ev.formStarts || ev.leads))
+    ? '<tr><td class="none" colspan="3">No visits were recorded in these days</td></tr>'
+    : `${row('Visits', '', fmt(t.sessions))}
+      ${ev ? row('Started the offer form', t.sessions ? `${rateText(ev.formStarts, t.sessions)} of visits` : '', fmt(ev.formStarts)) : ''}
+      ${ev ? row('Sent a request', ev.formStarts ? `${rateText(ev.leads, ev.formStarts)} of starts` : '', fmt(ev.leads)) : ''}`;
   $('#analytics-funnel').innerHTML = `<div class="card-head"><div><h3>From visit to sale</h3><p class="card-sub">${esc(range)}</p></div></div>
     <table class="ledger"><tbody>
       <tr class="group"><th scope="colgroup" colspan="3">On the website</th></tr>
-      ${row('Visits', '', fmt(t.sessions))}
-      ${ev ? row('Started the offer form', t.sessions ? `${rateText(ev.formStarts, t.sessions)} of visits` : '', fmt(ev.formStarts)) : ''}
-      ${ev ? row('Sent a request', ev.formStarts ? `${rateText(ev.leads, ev.formStarts)} of starts` : '', fmt(ev.leads)) : ''}
+      ${websiteRows}
       <tr class="group"><th scope="colgroup" colspan="3">In HQ, leads received on these days</th></tr>
-    </tbody><tbody id="statement-hq"><tr><td class="soft" colspan="3" style="text-align:left">Counting leads…</td></tr></tbody></table>
+    </tbody><tbody id="statement-hq"><tr><td class="none" colspan="3">Counting leads…</td></tr></tbody></table>
     ${foot ? `<p class="note statement-foot">${foot}</p>` : ''}`;
   loadStatementLeads(site, data);
 
@@ -595,14 +606,15 @@ async function loadStatementLeads(site, data) {
     const contract = count(['under_contract', 'closed_won']);
     const closed = count(['closed_won']);
     const of = (n) => (total ? `${rateText(n, total)} of leads` : '');
-    body.innerHTML = [
+    // No lead on these days is said in words: four zeros ending in "Closed 0" would read as a result.
+    body.innerHTML = total ? [
       row('Leads, any channel', partial ? 'at least' : '', fmt(total)),
       row('Reached an appointment', of(appointment), fmt(appointment)),
       row('Went under contract', of(contract), fmt(contract)),
       row('Closed', of(closed), fmt(closed), 'total'),
-    ].join('');
+    ].join('') : '<tr><td class="none" colspan="3">No leads were received on these days</td></tr>';
   } catch (error) {
-    if (request === statementRequest && body.isConnected) body.innerHTML = `<tr><td class="soft" colspan="3" style="text-align:left">${esc(error.message || 'Leads could not be counted.')}</td></tr>`;
+    if (request === statementRequest && body.isConnected) body.innerHTML = `<tr><td class="none" colspan="3">${esc(error.message || 'Leads could not be counted.')}</td></tr>`;
   }
 }
 

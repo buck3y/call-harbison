@@ -99,6 +99,21 @@ export function pinClientIp(req, trust = 'loopback') {
   return ip;
 }
 
+// ---------- Switches that exist for the tests ----------
+
+// A test hands the handlers its own settings, and some of those lift a rule a real server must keep: with
+// HQ_ALLOW_SHORT_PASSWORD a four-letter HQ password would sign in. The server and the preview take such names out
+// of their environment before anything reads it, and say so. Returns the names it dropped, never a value.
+const TEST_SWITCHES = ['HQ_ALLOW_SHORT_PASSWORD'];
+export function dropTestSwitches(env = process.env, log = console.warn) {
+  const dropped = TEST_SWITCHES.filter((name) => name in env);
+  for (const name of dropped) {
+    delete env[name];
+    log(`[setup] ${name} is a switch for the tests and is ignored: remove it from the settings.`);
+  }
+  return dropped;
+}
+
 // ---------- What the settings leave off, said once at start ----------
 
 // Plain lines naming settings, never their values. HQ's own reason for being off is logged by noteHqSetup().
@@ -363,6 +378,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     startDailyBackups();
   }
   // What is switched off, and why, said once. Names settings, never their values.
+  dropTestSwitches(process.env, console.warn);
   noteHqSetup(process.env, console.warn);
   for (const note of startupNotes(process.env)) console.warn(`[setup] ${note}`);
   // Whether "Ask a question" is on, and whether questions go to a model or are answered by the search alone.

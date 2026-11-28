@@ -1,5 +1,6 @@
-// Local-only stand-in for Supabase's REST API so HQ can be tried without real credentials:
-//   npm run dev -- --mock      → HQ password "demo", sample leads (clearly fake), nothing leaves your machine.
+// Test fixture: a stand-in for Supabase's REST API holding sample leads (clearly fake) and the password "demo".
+// Only the tests load it. Nothing that runs does: not server.mjs, not the preview (dev.mjs), not a script
+// (test/hq-production.test.js checks that), so none of these records can appear in a real HQ.
 // Implements just the PostgREST features api/hq.js, api/intake.js, and api/leads.js use.
 const HOST = 'http://mock.supabase.local';
 

@@ -4,7 +4,7 @@ This is a local implementation draft extending HBH's existing HQ, not a producti
 
 ## Run locally
 
-Use Node 22+ and `npm ci`, then `npm run dev -- --mock`. The server binds to loopback by default. HQ login is `demo`; the synthetic reviewer password is `review-demo`. These are hardcoded development fixtures, not production credentials. The mock replaces every server-side fetch: only its local database adapter is accepted; all other URLs throw. Data lives in memory and disappears when the process stops. No .env file is loaded. Do not use preview deployments as a test database: their configured services may be production.
+Use Node 22+ and `npm ci`. The workbench runs on synthetic records only in the tests: `npm test` drives it on an in-memory PostgreSQL database whose adapter is the one address it accepts (every other URL throws), with the fixtures' own HQ and reviewer passwords, which are hardcoded test values and not production credentials. The preview's sample-data mode (`--mock`) was removed on 2026-11-28, so that HQ can never show a record nobody entered: `npm run dev` shows the real local database in `./.data/db`, and the workbench appears there only with `SELLER_OPERATIONS_ENABLED=true` and an `HQ_REVIEW_PASSWORD` in `.env` (with the switch off, HQ has no Seller operations tab at all). Do not use preview deployments as a test database: their configured services may be production.
 
 `npm test` runs existing regression tests and a PostgreSQL-backed synthetic workflow. `npm run build` builds the unchanged public design plus the HQ extension. No separate lint or TypeScript script exists; all changed JavaScript modules are syntax-checked with `node --check`.
 

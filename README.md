@@ -51,7 +51,7 @@ lib/csp.js               ← the content security policy: built from the finishe
 lib/                     ← also: intake normalizer, IP/rate-limit helper, retry helper, CSV/JSON importer
 server.mjs               ← the production server: pages, APIs, database, shutdown
 build.mjs                ← generates ./dist (pages, fingerprinted assets, sitemap.xml, robots.txt, llms.txt)
-dev.mjs, dev/            ← local preview server and the HQ mock database
+dev.mjs, dev/            ← local preview server; dev/ also holds the sample records the tests use (nothing that runs loads them)
 supabase/                ← schema.sql + migrations: the database's tables, applied by the site itself at start
 scripts/                 ← restore-database.mjs, i18n checks, two manual workers (off)
 deploy/                  ← systemd unit, Caddy config, release script
@@ -73,7 +73,7 @@ npm run dev    # builds and serves http://localhost:3000 with the APIs and a dat
 npm test
 ```
 
-Set `HQ_PASSWORD` in your shell to sign in to `/hq` locally, or use `npm run dev -- --mock` for sample data (password `demo`).
+To sign in to `/hq` locally, copy `.env.example` to `.env`, set `HQ_PASSWORD` (12 characters or more) and start the preview again. HQ shows the preview's own database (`./.data/db`): it is empty until a form on the preview is sent or a lead is added in HQ. There is no sample-data mode.
 
 ## Running it on the server
 
@@ -129,7 +129,8 @@ Private, password-protected team panel at **https://www.callharbison.com/hq**.
 - **Website stats (`/hq/stats/call-harbison`):** the site's own statistics, kept on the server, in six sections: Overview; Pages (per page: views, time, how far it was read, leads); Form (where people stop, step by step); Sources (leads per 100 visits for each way in, campaigns, landing pages); Visitors (new and returning, visits before a lead, language, time zone, ZIP codes); Speed and problems. A lead's record also shows how that person found the site and what they read. No IP address, browser fingerprint or typed text is recorded (see the privacy page). A Harbison Standard tab appears only when `CRM_INGEST_SECRET` connects the shared collector.
 - **Setup:** set `HQ_PASSWORD` (at least 12 characters) in `/etc/call-harbison.env` and restart the site. Changing the password signs everyone out.
 - **Security:** one `/api/hq` handler; signed HttpOnly/Secure/SameSite=Strict session cookie (12 hours), signed with a key kept in the server's state folder; failed-login throttling; writes require the panel's own header; edits are whitelisted and validated; the database has no network port and answers only the site's own process; `/hq` is noindex and blocked in robots.txt.
-- **Try it locally with sample data:** `npm run dev -- --mock`, open http://localhost:3000/hq, password `demo`.
+- **Only what was recorded:** HQ has one source, the database. A new one is empty, with no sample leads and no partner list, and every card then says in words that nothing is recorded yet. Seller operations stays out of the menu until its switch is on, and the panel speaks of two brands only once the Harbison Standard bridge is set up or a Standard lead is stored.
+- **Try it locally:** `npm run dev` with `HQ_PASSWORD` in `.env`, then open http://localhost:3000/hq. Send the form on the preview's home page to see a lead arrive.
 
 ## AI assistant connection (MCP) — `/api/mcp`
 
@@ -149,4 +150,4 @@ Every page is also built in Spanish under `/es` (home, how it works, situations,
 - **Have a native speaker review the Spanish**, especially the privacy, terms and consent wording. The legal pages carry a note that the English version governs.
 ## Seller operations draft
 
-The feature-flagged `/hq/operations` workbench adds separate research review, evidence-based inquiry workflow and an internal notification outbox. Both feature flags default off. Read [the development, verification and rollout runbook](docs/SELLER-OPERATIONS.md) before activation. Use `npm run dev -- --mock` for synthetic local testing only.
+The feature-flagged `/hq/operations` workbench adds separate research review, evidence-based inquiry workflow and an internal notification outbox. Both feature flags default off. Read [the development, verification and rollout runbook](docs/SELLER-OPERATIONS.md) before activation. Its synthetic records exist only in the test suite (`npm test`); with the switch off, HQ has no Seller operations tab.

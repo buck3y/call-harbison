@@ -13,6 +13,13 @@ const BRANDS = { harbison_standard: 'Harbison Standard', call_harbison: 'Call Ha
 const CHANNELS = { google_ads: 'Google Ads', ai_search: 'AI search', youtube: 'YouTube', phone_call: 'Phone call', other_referral: 'Other referral', gbp: 'Google Business Profile' };
 const channelName = (c) => (c ? CHANNELS[c] || String(c).charAt(0).toUpperCase() + String(c).slice(1).replace(/_/g, ' ') : '—');
 const brandOf = (l) => (l.form_type === 'harbison_standard' ? 'harbison_standard' : 'call_harbison');
+// This HQ holds Call Harbison's leads. It is a shared desk, with brand names beside leads and a brand filter, only
+// once the Harbison Standard bridge is set up or a Standard lead is stored (applyBrands, below). On a desk with one
+// brand the page does not repeat that brand on every row; a Standard lead is always named.
+let twoBrands = false;
+const brandLabel = (l) => (twoBrands || brandOf(l) !== 'call_harbison' ? BRANDS[brandOf(l)] : '');
+// True once the Overview has been told that no lead is stored at all; the empty Leads list then says "No leads yet".
+let noLeadsAtAll = false;
 // Stages are soft pills: new in blue (not called yet), the working stages neutral, the stages near a sale in gold,
 // closed won in green, the closed and dead ones grey.
 const stageTone = (s) => (s === 'new' ? 'info' : s === 'closed_won' ? 'good'
@@ -36,7 +43,8 @@ const ICONS = {
 };
 const icon = (name) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONS[name] || ''}</svg>`;
 // A KPI card: label and icon, one figure, then the change against the period before (or a line of context).
-const kpiCard = ({ icon: ic, tone = '', label, value, foot = '', go = '' }) => `<div class="card kpi"${go ? ` data-go="${go}" role="button" tabindex="0"` : ''}><div class="kpi-top"><span class="kpi-label">${esc(label)}</span><span class="kpi-ic${tone ? ` ${tone}` : ''}">${icon(ic)}</span></div><div class="kpi-value">${esc(value)}</div><div class="kpi-foot">${foot}</div></div>`;
+// With nothing recorded the card says so in words (`words`), set smaller than a figure: never a 0 that reads as a result.
+const kpiCard = ({ icon: ic, tone = '', label, value, foot = '', go = '', words = '' }) => `<div class="card kpi"${go ? ` data-go="${go}" role="button" tabindex="0"` : ''}><div class="kpi-top"><span class="kpi-label">${esc(label)}</span><span class="kpi-ic${tone ? ` ${tone}` : ''}">${icon(ic)}</span></div><div class="kpi-value${words ? ' none' : ''}">${esc(words || value)}</div><div class="kpi-foot">${foot}</div></div>`;
 // The change against the period before: an arrow, the signed figure, and what it compares with. Up is good here.
 const changeChip = (cur, prev, { percent = true, against = '' } = {}) => {
   const c = Number(cur) || 0;
@@ -116,7 +124,7 @@ function tickClocks() {
   });
 }
 setInterval(tickClocks, 30000);
-// The town from "202 Demo St, Tehachapi, CA 93561".
+// The town from a full address ("street, town, CA ZIP").
 const townOf = (address) => {
   const parts = String(address || '').split(',').map((p) => p.trim()).filter(Boolean);
   if (parts.length >= 3) return parts[parts.length - 2];
@@ -139,7 +147,7 @@ const toLocalInput = (iso) => {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 };
 const digits = (p) => String(p || '').replace(/[^\d+]/g, '');
-const leadSubline = (l) => l.address || [BRANDS[brandOf(l)], l.situation || l.email].filter(Boolean).join(', ') || 'General inquiry';
+const leadSubline = (l) => l.address || [brandLabel(l), l.situation || l.email].filter(Boolean).join(', ') || 'General inquiry';
 
 async function api(action, { method = 'GET', params = {}, body } = {}) {
   const qs = new URLSearchParams({ action, ...params });
@@ -229,9 +237,37 @@ $('#side-scrim').addEventListener('click', () => setMenu(false));
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && $('#hq-menu').getAttribute('aria-expanded') === 'true') { setMenu(false); $('#hq-menu').focus(); }
 });
+// One brand or two: the tag under the logo, the brand filter and column, and "By brand". The brand fields of the New
+// lead and Import forms stay either way: entering or importing a Harbison Standard lead is how a second brand
+// arrives. Returns whether it changed, so the lists on screen can be drawn again.
+function applyBrands(two) {
+  const changed = two !== twoBrands;
+  twoBrands = two;
+  $('#hq-tag').textContent = two ? 'Shared HQ' : 'HQ';
+  $('#brand-filter').hidden = !two;
+  $('#leads-sub').textContent = two ? 'Both brands, newest first' : 'Newest first';
+  $('#th-source').textContent = two ? 'Brand and source' : 'Source';
+  $('#by-brand-block').hidden = !two;
+  // An imported row without a brand: on a shared desk, past leads were mostly Harbison Standard's; on a desk that
+  // holds Call Harbison's alone, its own.
+  $('#imp-brand').value = two ? 'harbison_standard' : 'call_harbison';
+  if (!two) { $('#brand').value = ''; list.brand = ''; }
+  return changed;
+}
 function showApp(name, enabled = false, analyticsSources) {
   operationsEnabled = enabled;
+  // Seller operations is a draft behind a switch: no tab, and no page, until the server says it is on.
+  $('#tab-operations').hidden = !enabled;
   applyAnalyticsTabs(analyticsSources);
+  // The settings alone say whether the Standard bridge is set up (an older server says nothing: both brands, as
+  // before). The database can add that Standard leads are stored without it; that answer follows.
+  const known = Boolean(analyticsSources) && typeof analyticsSources === 'object';
+  applyBrands(!known || Boolean(analyticsSources.harbison_standard));
+  api('panel').then((r) => {
+    if (!r.brands || !applyBrands(Boolean(r.brands.harbison_standard))) return;
+    if (!$('#dash').hidden) loadDash();
+    if (!$('#leads').hidden) loadLeads(true);
+  }).catch(() => {});
   $('#login').hidden = true;
   $('#app').hidden = false;
   $('#who').textContent = name;
@@ -240,7 +276,7 @@ function showApp(name, enabled = false, analyticsSources) {
   try { localStorage.setItem('hq_name', name); } catch {}
   const sp = new URLSearchParams(location.search);
   if (sp.get('view')) list.view = sp.get('view');
-  if (sp.get('brand')) { list.brand = sp.get('brand'); $('#brand').value = list.brand; }
+  if (twoBrands && sp.get('brand')) { list.brand = sp.get('brand'); $('#brand').value = list.brand; }
   if (sp.get('status')) { list.status = sp.get('status'); $('#stage-filter').value = list.status; }
   if (sp.get('q')) { list.q = sp.get('q'); $('#q').value = list.q; }
   document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === list.view)));
@@ -606,7 +642,7 @@ const waitingRow = (l) => {
   const town = townOf(l.address);
   const phone = phoneHtml(l);
   // The name, then the town and how they found us; the brand is in the lead itself.
-  return `<tr data-id="${esc(l.id)}" tabindex="0"><td class="c-clock">${clockHtml(l.created_at)}</td><td class="c-name"><strong>${esc(l.name)}</strong><span class="sub">${esc([town, l.channel && channelName(l.channel)].filter(Boolean).join(", ") || BRANDS[brandOf(l)])}</span></td><td class="c-phone">${phone}</td><td class="c-said">${esc(l.situation || "")}</td><td class="c-pill">${waitPill(l.created_at)}</td></tr>`;
+  return `<tr data-id="${esc(l.id)}" tabindex="0"><td class="c-clock">${clockHtml(l.created_at)}</td><td class="c-name"><strong>${esc(l.name)}</strong><span class="sub">${esc([town, l.channel && channelName(l.channel)].filter(Boolean).join(", ") || brandLabel(l))}</span></td><td class="c-phone">${phone}</td><td class="c-said">${esc(l.situation || "")}</td><td class="c-pill">${waitPill(l.created_at)}</td></tr>`;
 };
 const miniRow = (l, sub, meta) => `<li data-id="${esc(l.id)}" tabindex="0"><span class="avatar" aria-hidden="true">${esc(initials(l.name))}</span><span class="who-line"><strong>${esc(l.name)}</strong><span>${esc(sub)}</span></span><span class="meta">${meta}</span></li>`;
 const dayName = (iso) => {
@@ -628,16 +664,21 @@ async function loadDash() {
   const thisWeek = weeks.length ? weeks[lastWeek].leads : s.new7;
   const weekBefore = weeks.length > 1 ? weeks[lastWeek - 1].leads : null;
   const next = d.upcoming[0];
+  // No lead is stored at all (a new database, or everything in Trash). Then each card says so in words: "0 waiting,
+  // everyone has had a first call" would be a statement about people who do not exist. An older server does not send
+  // `hasLeads`, and then the figures are shown as before.
+  const none = d.hasLeads === false;
+  noLeadsAtAll = none;
 
   // KPI cards: what needs action first, then this week against the week before.
   $('#kpis').innerHTML = [
-    kpiCard({ icon: 'clock', label: 'Waiting for a first call', value: fmt(s.uncontacted), go: 'new',
-      foot: d.waiting.length ? `<span>Longest</span>${clockHtml(d.waiting[0].created_at)}` : '<span>Everyone has had a first call</span>' }),
-    kpiCard({ icon: 'phone', label: 'Follow-ups due', value: fmt(s.followupsDue), go: 'followups', foot: '<span data-foot="followups">Checking…</span>' }),
-    kpiCard({ icon: 'userPlus', tone: 'gold', label: 'New leads this week', value: fmt(thisWeek), go: 'all',
-      foot: `${changeChip(thisWeek, weekBefore, { percent: false, against: 'vs the week before' })}<span>${fmt(s.newToday)} today</span>` }),
-    kpiCard({ icon: 'calendar', label: 'Appointments, next 7 days', value: fmt(s.appointments7), go: 'open',
-      foot: next ? `<span>Next ${esc(dayName(next.appointment_at))}, ${esc(timeOf(next.appointment_at))}</span>` : '<span>None booked</span>' }),
+    kpiCard({ icon: 'clock', label: 'Waiting for a first call', value: fmt(s.uncontacted), go: 'new', words: none ? 'Nobody waiting' : '',
+      foot: none ? '<span>No leads have come in yet</span>' : d.waiting.length ? `<span>Longest</span>${clockHtml(d.waiting[0].created_at)}` : '<span>Everyone has had a first call</span>' }),
+    kpiCard({ icon: 'phone', label: 'Follow-ups due', value: fmt(s.followupsDue), go: 'followups', words: none ? 'None due' : '', foot: none ? '' : '<span data-foot="followups">Checking…</span>' }),
+    kpiCard({ icon: 'userPlus', tone: 'gold', label: 'New leads this week', value: fmt(thisWeek), go: 'all', words: none ? 'None yet' : '',
+      foot: none ? '<span>A request sent from the website shows up here</span>' : `${changeChip(thisWeek, weekBefore, { percent: false, against: 'vs the week before' })}<span>${fmt(s.newToday)} today</span>` }),
+    kpiCard({ icon: 'calendar', label: 'Appointments, next 7 days', value: fmt(s.appointments7), go: 'open', words: none ? 'None booked' : '',
+      foot: none ? '' : next ? `<span>Next ${esc(dayName(next.appointment_at))}, ${esc(timeOf(next.appointment_at))}</span>` : '<span>None booked</span>' }),
   ].join('');
   document.querySelectorAll('.kpi[data-go]').forEach((k) => {
     const go = () => { setView(k.dataset.go, false); openTab('leads'); };
@@ -649,36 +690,41 @@ async function loadDash() {
   // weekEnding is a UTC date, a day ahead in the evening here).
   const peakWeek = weeks.reduce((best, w, i) => (w.leads > (weeks[best]?.leads ?? -1) ? i : best), 0);
   const weekEnd = (i) => new Date(Date.now() - (lastWeek - i) * 7 * 864e5).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  $('#spark-l').innerHTML = weeks.length ? '<span class="lg"><i class="lg-bar"></i>Earlier weeks</span><span class="lg"><i class="lg-bar lead"></i>This week</span>' : '';
+  // Twelve weeks without a lead are said in words: an axis with no columns and a legend for them shows nothing.
+  const anyWeek = weeks.some((w) => w.leads > 0);
+  $('#spark-l').innerHTML = anyWeek ? '<span class="lg"><i class="lg-bar"></i>Earlier weeks</span><span class="lg"><i class="lg-bar lead"></i>This week</span>' : '';
   drawChart($('#spark'), {
-    kind: 'columns', height: 280, points: weeks, value: (w) => w.leads,
+    kind: 'columns', height: 280, points: anyWeek ? weeks : [], value: (w) => w.leads,
     label: `Leads per week, ${weeks.length} weeks to ${weeks.length ? weekEnd(lastWeek) : ''}`,
     markClass: (w, i) => (i === lastWeek ? 'm-lead' : 'm-series'),
     xTicks: (W, n) => tickEvery(n, W < 480 ? 3 : 4), xLabel: (w, i) => weekEnd(i),
     labelIdx: [lastWeek, peakWeek],
     tip: (w, i) => ({ title: `${i === lastWeek ? 'This week, ' : ''}7 days to ${weekEnd(i)}`, rows: [{ value: fmt(w.leads), label: w.leads === 1 ? 'lead' : 'leads', key: i === lastWeek ? 'lead' : 'series' }] }),
     table: { caption: 'Leads per week', head: ['Week ending', 'Leads'], rows: weeks.map((w, i) => [weekEnd(i), fmt(w.leads)]) },
-    empty: 'No leads yet.',
+    empty: none ? 'No leads yet. A request sent from the website, or a lead added with New lead, shows up here.' : 'No leads in the last 12 weeks.',
   });
 
   // Pipeline by stage: open leads as one whole; a stage in the legend opens the leads at that stage.
   drawDonut($('#by-status'), { rows: countRows(s.byStatus, STAGES, Object.keys(STAGES)), center: fmt(s.openPipeline), centerLabel: 'open', label: 'Open leads by stage', empty: 'No open leads', stageLinks: true });
 
   // Waiting for a first call: longest wait first, the clock running, a pill naming its threshold.
-  $('#count-waiting').textContent = fmt(s.uncontacted);
-  $('#count-followups').textContent = fmt(s.followupsDue);
+  $('#count-waiting').textContent = none ? '' : fmt(s.uncontacted);
+  $('#count-followups').textContent = none ? '' : fmt(s.followupsDue);
   $('#waiting').innerHTML = d.waiting.length
     ? d.waiting.map(waitingRow).join('') + (s.uncontacted > d.waiting.length ? `<tr><td colspan="5" class="note">The ${fmt(d.waiting.length)} longest waits of ${fmt(s.uncontacted)}</td></tr>` : '')
-    : '<tr><td colspan="5" class="empty">Everyone has had a first call</td></tr>';
+    : `<tr><td colspan="5" class="empty">${none ? 'No leads yet' : 'Everyone has had a first call'}</td></tr>`;
   $('#upcoming').innerHTML = d.upcoming.length
-    ? d.upcoming.map((l) => miniRow(l, [townOf(l.address), BRANDS[brandOf(l)]].filter(Boolean).join(', '), `${timeClock(l.appointment_at)}${esc(dayName(l.appointment_at))}`)).join('')
+    ? d.upcoming.map((l) => miniRow(l, [townOf(l.address), brandLabel(l)].filter(Boolean).join(', ') || l.situation || '', `${timeClock(l.appointment_at)}${esc(dayName(l.appointment_at))}`)).join('')
     : '<li class="empty">No appointments booked</li>';
   loadFollowupsDue(s.followupsDue);
 
   drawDonut($('#by-channel'), { rows: countRows(s.byChannel, CHANNELS), center: fmt(Object.values(s.byChannel || {}).reduce((n, v) => n + (Number(v) || 0), 0)), centerLabel: 'leads', label: 'Where leads came from, last 30 days', empty: 'No leads in the last 30 days' });
   barList($('#by-route'), countRows(s.byRoute, ROUTES), { empty: 'No path chosen in the last 30 days' });
   barList($('#by-brand'), countRows(s.byBrand, BRANDS), { empty: 'No leads in the last 30 days' });
-  $('#results').innerHTML = `<div class="trio"><div><b>${esc(s.medianMinutesToContact == null ? '—' : minutesText(s.medianMinutesToContact))}</b><span>Median first call, 30 days</span></div><div><b>${fmt(s.won90)}</b><span>Closed, 90 days</span></div><div><b>${esc(money(s.grossProfit90))}</b><span>Gross profit, 90 days</span></div></div>`;
+  // Results: figures only once a first call or a closing is recorded; "—, 0, $0" would read as a result.
+  $('#results').innerHTML = s.medianMinutesToContact == null && !s.won90
+    ? `<p class="empty">${none ? 'Nothing recorded yet' : 'No first call in the last 30 days, and nothing closed in the last 90'}</p>`
+    : `<div class="trio"><div><b>${esc(s.medianMinutesToContact == null ? '—' : minutesText(s.medianMinutesToContact))}</b><span>Median first call, 30 days</span></div><div><b>${fmt(s.won90)}</b><span>Closed, 90 days</span></div><div><b>${esc(money(s.grossProfit90))}</b><span>Gross profit, 90 days</span></div></div>`;
   loadHealth();
 }
 
@@ -724,7 +770,10 @@ async function loadHealth() {
     el.innerHTML = `<ul>${[
       line('good', 'Database', 'Connected', h.crm?.label || ''),
       email,
-      h.standardBridge.configured ? line('good', 'Standard bridge', 'Active') : line('warning', 'Standard bridge', 'Not set'),
+      // The bridge from harbisonstandard.com is optional. Its absence is a warning only where Standard leads are stored.
+      h.standardBridge.configured ? line('good', 'Standard bridge', 'Active')
+        : twoBrands ? line('warning', 'Standard bridge', 'Not set', 'Harbison Standard leads are stored here, but new ones cannot arrive')
+          : line('muted', 'Standard bridge', 'Off', 'Optional'),
       h.webhook.configured ? line('good', 'Webhook', 'Active', h.webhook.signed === true ? 'Posts are signed' : h.webhook.signed === false ? 'Posts are not signed' : '') : line('muted', 'Webhook', 'Off', 'Optional'),
       h.sms.configured ? line('good', 'SMS', 'Configured', `Customer acknowledgement ${h.sms.customerAckEnabled ? 'on' : 'off'}`) : line('muted', 'SMS', 'Off'),
     ].join('')}</ul>`;
@@ -782,7 +831,9 @@ async function loadPartners() {
     $('#partner-rows').innerHTML = `<tr><td colspan="7" class="empty">${esc(e.message)}</td></tr>`;
     return;
   }
-  const baseUrl = location.origin.includes('localhost') ? 'https://www.callharbison.com' : location.origin;
+  // A partner's link leads to the public site, whose address the server names. This page's own address will not
+  // do: with HQ on a host of its own (HQ_HOST) the public pages are not served there. An older server names none.
+  const baseUrl = r.siteUrl || (location.origin.includes('localhost') ? 'https://www.callharbison.com' : location.origin);
   $('#partner-rows').innerHTML = (r.partners || []).length
     ? r.partners.map((p) => `<tr>
         <td><strong>${esc(p.name)}</strong><span class="sub">${esc(capFirst(p.category.replace(/_/g, ' ')))}, <code>${esc(p.slug)}</code></span></td>
@@ -793,7 +844,7 @@ async function loadPartners() {
         <td class="num-col">${money(p.gross_profit || 0)}</td>
         <td><button type="button" class="btn ghost sm" data-copy="${esc(`${baseUrl}/family?ref=${encodeURIComponent(p.slug)}`)}">Copy link</button></td>
       </tr>`).join('')
-    : '<tr><td colspan="7" class="empty">No partners configured yet.</td></tr>';
+    : '<tr><td colspan="7" class="empty">No partners yet. Add the first one with the form on this page.</td></tr>';
 
   $('#funnel-rows').innerHTML = (r.funnel || []).length
     ? r.funnel.map((f) => `<tr>
@@ -806,7 +857,7 @@ async function loadPartners() {
         <td class="num-col">${f.cost_per_lead != null ? money(f.cost_per_lead) : '—'}</td>
         <td class="num-col">${f.roas != null ? `${Number(f.roas).toFixed(2)}×` : '—'}</td>
       </tr>`).join('')
-    : '<tr><td colspan="8" class="empty">No funnel activity yet.</td></tr>';
+    : '<tr><td colspan="8" class="empty">Nothing recorded yet. A row appears for each month and channel that brought a lead.</td></tr>';
 }
 $('#partner-rows').addEventListener('click', async (e) => {
   const btn = e.target.closest('[data-copy]');
@@ -891,6 +942,9 @@ async function loadLeads(reset) {
   list.offset += r.leads.length;
   $('#more').hidden = r.leads.length < r.limit;
   $('#leads-empty').hidden = list.items.length > 0;
+  // An empty list says why: a search or filter found nothing, or the view itself holds nothing.
+  const emptyView = { open: noLeadsAtAll ? 'No leads yet' : 'No open leads', new: 'No new leads', followups: 'No follow-ups due', closed: 'No closed leads', spam: 'Nothing marked as spam', all: 'No leads yet', trash: 'Trash is empty' };
+  $('#leads-empty').textContent = list.q || list.brand || list.status ? 'No leads match' : emptyView[list.view] || 'No leads match';
   const due = (l) => l.next_followup && Date.parse(l.next_followup) <= Date.now();
   // Leads that came in through the Spanish pages (/es/...) are marked so the team replies in Spanish.
   const spanish = (l) => /^\/es(\/|$)/.test(l.source || '');
@@ -905,11 +959,11 @@ async function loadLeads(reset) {
       <td>${esc(l.situation || '—')}${l.route_interest ? `<span class="sub">Path: ${esc(ROUTES[l.route_interest] || l.route_interest)}</span>` : ''}</td>
       <td>${stageTag(l.status)}${l.do_not_contact ? '<span class="sub due">Do not contact</span>' : ''}</td>
       <td>${esc(when(l.next_followup))}${due(l) ? `<span class="sub">${dueLine(l)}</span>` : ''}</td>
-      <td>${esc(BRANDS[brandOf(l)])}<span class="sub">${esc(channelName(l.channel))}</span></td></tr>`).join('');
+      <td>${brandLabel(l) ? `${esc(brandLabel(l))}<span class="sub">${esc(channelName(l.channel))}</span>` : esc(channelName(l.channel))}</td></tr>`).join('');
   $('#cards').innerHTML = list.items.map((l) => `<div class="lead-card" data-id="${esc(l.id)}" role="button" tabindex="0">
       <div class="row"><strong>${esc(l.name)}</strong>${stageTag(l.status)}</div>
       <span class="muted">${esc(l.address || l.email || 'General inquiry')}</span>
-      <div class="row"><span class="muted">${esc([BRANDS[brandOf(l)], l.situation].filter(Boolean).join(', '))}</span><span class="muted">${due(l) ? dueLine(l) : waiting(l) ? sinceLine(l) : l.next_followup ? `Follow up ${esc(when(l.next_followup))}` : esc(ago(l.created_at))}</span></div>${spanish(l) ? '<span class="muted">Reply in Spanish</span>' : ''}</div>`).join('');
+      <div class="row"><span class="muted">${esc([brandLabel(l), l.situation].filter(Boolean).join(', '))}</span><span class="muted">${due(l) ? dueLine(l) : waiting(l) ? sinceLine(l) : l.next_followup ? `Follow up ${esc(when(l.next_followup))}` : esc(ago(l.created_at))}</span></div>${spanish(l) ? '<span class="muted">Reply in Spanish</span>' : ''}</div>`).join('');
   renderEmptyTrash();
 }
 ['#rows', '#cards'].forEach((sel) => {
@@ -1046,7 +1100,7 @@ async function runLeadImport(dryRun) {
       msg.className = `status-msg ${c.ready ? 'ok' : ''}`;
       const lines = [];
       if (r.preview?.length) {
-        lines.push(`<strong>Sample rows ready (${r.preview.length} of ${fmt(c.ready)})</strong><ul>${r.preview.map((p) => `<li><strong>${esc(p.name)}</strong> (${esc(p.contact || '—')}), ${esc(BRANDS[p.brand] || p.brand)}, ${esc(String(p.created_at).slice(0, 10))}</li>`).join('')}</ul>`);
+        lines.push(`<strong>First rows ready (${r.preview.length} of ${fmt(c.ready)})</strong><ul>${r.preview.map((p) => `<li><strong>${esc(p.name)}</strong> (${esc(p.contact || '—')}), ${esc([twoBrands || p.brand !== 'call_harbison' ? BRANDS[p.brand] || p.brand : '', String(p.created_at).slice(0, 10)].filter(Boolean).join(', '))}</li>`).join('')}</ul>`);
       }
       if (r.invalid?.length) {
         lines.push(`<strong>Invalid rows (${fmt(c.invalid)})</strong><ul>${r.invalid.map((inv) => `<li>Row ${inv.row}: ${esc(inv.reason)}</li>`).join('')}</ul>`);
@@ -1092,7 +1146,7 @@ const alertMsg = (m) => { $('#d-save-msg').textContent = m; $('#d-save-msg').cla
 function renderLead(l, events) {
   $('#d-name').textContent = l.name;
   renderTrashState(l);
-  $('#d-sub').replaceChildren(...[BRANDS[brandOf(l)], l.address || 'Property not supplied', `Received ${when(l.created_at)}`].map((text) => {
+  $('#d-sub').replaceChildren(...[brandLabel(l), l.address || 'Property not supplied', `Received ${when(l.created_at)}`].filter(Boolean).map((text) => {
     const span = document.createElement('span');
     span.textContent = text;
     return span;
@@ -1132,7 +1186,7 @@ function renderLead(l, events) {
   $('#d-original').hidden = brandOf(l) !== 'harbison_standard';
   $('#d-original-text').textContent = snapshot?.detail || l.notes || '';
   const facts = [
-    ['Brand', BRANDS[brandOf(l)]], ['Assigned to', l.assigned_to || 'Nathanael'],
+    ['Brand', brandLabel(l)], ['Assigned to', l.assigned_to || 'Nathanael'],
     ['Phone', l.phone], ['Email', l.email], ['Property', l.address],
     ['Situation', l.situation], ['Path of interest', ROUTES[l.route_interest] || l.route_interest],
     ['Timeline', l.timeline], ['Occupancy', l.occupancy],

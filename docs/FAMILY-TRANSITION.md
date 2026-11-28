@@ -8,8 +8,11 @@ Page: `/sell-loved-ones-house` (old `/sell-parents-house` redirects here) · Par
 3. Views: `v_funnel`, `v_cost_per_stage`, `v_partner_results`, `v_uncontacted`. Enter monthly spend in `ad_spend`.
 
 ## 2. Partner links
-Each partner gets `callharbison.com/family?ref=<slug>` (slugs seeded in `partners`). The site converts `ref` into
-`utm_source=<slug>&utm_medium=referral&utm_campaign=family_transition`, stores it 90 days, and the lead lands with `channel=partner`.
+Each partner gets `callharbison.com/family?ref=<slug>`. Add a partner in HQ → Partners ("Add or update a partner");
+the list starts empty. (002 once seeded six prospect names; `20261128120000_unseed_partners.sql` removes each of
+them that nobody changed and no lead came through.) The site converts `ref` into
+`utm_source=<slug>&utm_medium=referral&utm_campaign=family_transition`, stores it 90 days, and the lead lands with
+`channel=partner`, with or without a partner row; the scoreboard counts it once a partner with that slug is added.
 **Resource relationships only — no per-referral payments** without California real-estate counsel / broker sign-off (DRE unlicensed-compensation rules, RESPA, and health-care anti-referral rules for care providers).
 
 ## 3. Tracking

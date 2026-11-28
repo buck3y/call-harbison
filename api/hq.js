@@ -18,6 +18,7 @@ import { fetchWithRetry } from '../lib/fetch-retry.js';
 import { analyticsSources, getAnalyticsStore, isLocalAnalytics } from '../lib/analytics-store.js';
 import { keyFor, sessionPurpose } from '../lib/secrets.js';
 import { isCrossSite } from '../lib/request-origin.js';
+import { siteBase } from '../lib/hq-url.js';
 import { webhookHeaders } from '../lib/lead-alerts.js';
 import { notificationRecipients } from './leads.js';
 
@@ -170,8 +171,9 @@ export function buildSearchOr(rawQ) {
 }
 
 // ---------- setup ----------
-// The demo mocks (dev/mock-supabase.mjs, dev/operations-mock.mjs) and tests use the password "demo" and opt out of
-// the length rule with HQ_ALLOW_SHORT_PASSWORD=1. Not for a real server.
+// The test fixtures under dev/ use the password "demo" and opt out of the length rule with
+// HQ_ALLOW_SHORT_PASSWORD=1. Not for a real server: server.mjs and the preview take that switch out of their
+// environment at start (dropTestSwitches), so only a test that passes its own settings can use it.
 export const hqPasswordUsable = (env) => {
   const password = typeof env.HQ_PASSWORD === 'string' ? env.HQ_PASSWORD : '';
   return password.length >= MIN_PASSWORD_LENGTH || (password.length > 0 && env.HQ_ALLOW_SHORT_PASSWORD === '1');
@@ -350,6 +352,20 @@ async function stampLatestStatusActor(env, leadId, actor) {
   } catch {}
 }
 
+// ---------- what the panel shows ----------
+// What the panel shows or leaves out, sent with the sign-in and `me` replies (neither asks the database):
+//   sellerOperationsEnabled  the Seller operations section exists only when its switch is on;
+//   analytics                which website-statistics tabs can work: 'local', 'shared', or null when not configured.
+const panelSettings = (env) => ({ sellerOperationsEnabled: env.SELLER_OPERATIONS_ENABLED === 'true', analytics: analyticsSources(env) });
+
+// Which brands this HQ holds (the `panel` action), so the panel does not speak of two where there is one. Harbison
+// Standard counts once its bridge is set up (CRM_INGEST_SECRET) or a Standard lead is stored, whether it was sent
+// over, imported or typed in.
+async function brandsHeld(env) {
+  const standard = Boolean(env.CRM_INGEST_SECRET) || (await sb(env, `leads?select=id&form_type=eq.${STANDARD_FORM}&limit=1`)).length > 0;
+  return { call_harbison: true, harbison_standard: standard };
+}
+
 // ---------- dashboard math (pure, tested) ----------
 export function computeStats(leads, now = Date.now()) {
   const day = 864e5;
@@ -435,7 +451,7 @@ export default async function handler(req, res, env = process.env, phase = COMMA
     setCookie(res, makeSession(name, env), SESSION_HOURS * 3600);
     rememberAddress(ip, now);
     console.warn(`[security] hq sign-in ok: ${JSON.stringify(name)} from ${from}`);
-    return res.status(200).json({ ok: true, name, sellerOperationsEnabled: env.SELLER_OPERATIONS_ENABLED === 'true', analytics: analyticsSources(env) });
+    return res.status(200).json({ ok: true, name, ...panelSettings(env) });
   }
 
   // Signing out changes state, so it is a POST from the HQ page's own script, like every other write.
@@ -453,8 +469,8 @@ export default async function handler(req, res, env = process.env, phase = COMMA
 
   try {
     if (await sellerOperations({ action, req, res, body, session, env, sb, phase })) return;
-    // `analytics` tells the panel which website-stats tabs can work: 'local', 'shared', or null when not configured.
-    if (action === 'me') return res.status(200).json({ ok: true, name: session.n, sellerOperationsEnabled: env.SELLER_OPERATIONS_ENABLED === 'true', analytics: analyticsSources(env) });
+    if (action === 'me') return res.status(200).json({ ok: true, name: session.n, ...panelSettings(env) });
+    if (action === 'panel' && req.method === 'GET') return res.status(200).json({ ok: true, brands: await brandsHeld(env) });
 
     if (action === 'health' && req.method === 'GET') {
       const fromRaw = (env.LEAD_FROM_EMAIL || '').trim();
@@ -633,7 +649,10 @@ export default async function handler(req, res, env = process.env, phase = COMMA
       const rawWaiting = await sb(env, `leads?select=id,created_at,name,phone,email,address,situation,channel,form_type,do_not_contact&status=eq.new&do_not_contact=eq.false&deleted_at=is.null${env.SELLER_OPERATIONS_ENABLED === 'true' ? '&intake_kind=neq.historical' : ''}&created_at=lte.${fiveMinAgo}&order=created_at.asc&limit=8`);
       const waiting = rawWaiting.map((l) => ({ ...l, minutes_waiting: Math.round((now - Date.parse(l.created_at)) / 60e3) }));
       const upcoming = await sb(env, `leads?select=id,name,address,situation,form_type,appointment_at&appointment_at=gte.${new Date(now).toISOString()}&deleted_at=is.null&status=neq.spam${env.SELLER_OPERATIONS_ENABLED === 'true' ? '&or=(appointment_result.is.null,appointment_result.neq.cancelled)' : ''}&order=appointment_at.asc&limit=6`);
-      return res.status(200).json({ ok: true, stats: computeStats(env.SELLER_OPERATIONS_ENABLED === 'true' ? rows.filter(l => l.intake_kind !== 'historical').map(l => ({...l, first_contact_at:l.response_evidence_at})) : rows, now), waiting, upcoming });
+      // Whether any lead is stored at all (spam and Trash are not leads). With none, the panel says so in words: an
+      // empty database must not read as "0 waiting, everyone has had a first call".
+      const hasLeads = rows.some((l) => l.status !== 'spam') || (await sb(env, 'leads?select=id&deleted_at=is.null&status=neq.spam&limit=1')).length > 0;
+      return res.status(200).json({ ok: true, stats: computeStats(env.SELLER_OPERATIONS_ENABLED === 'true' ? rows.filter(l => l.intake_kind !== 'historical').map(l => ({...l, first_contact_at:l.response_evidence_at})) : rows, now), waiting, upcoming, hasLeads });
     }
 
     if (action === 'partners' && req.method === 'GET') {
@@ -641,7 +660,9 @@ export default async function handler(req, res, env = process.env, phase = COMMA
         sb(env, 'v_partner_results?select=*&order=inquiries.desc').catch(() => []),
         sb(env, 'v_cost_per_stage?select=*&order=month.desc&limit=24').catch(() => []),
       ]);
-      return res.status(200).json({ ok: true, partners, funnel });
+      // siteUrl: where a partner's link leads. The panel cannot use its own address for that: with HQ_HOST set it is
+      // HQ's, and every public page answers 404 there.
+      return res.status(200).json({ ok: true, partners, funnel, siteUrl: siteBase(env) });
     }
 
     if (action === 'partner' && req.method === 'POST') {

@@ -1,4 +1,4 @@
-// PostgreSQL-backed mock: memory only, synthetic seeds, all other fetches fail closed.
+// Test fixture, loaded only by the tests: a PostgreSQL-backed mock, memory only, synthetic seeds, all other fetches fail closed.
 import { createTestDatabase, rpc } from './test-database.mjs';
 import { db as seed, matches } from './mock-supabase.mjs';
 export async function installOperationsMock(env=process.env) {

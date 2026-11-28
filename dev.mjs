@@ -2,8 +2,8 @@
 // The chat window ("Ask a question") is always there in the preview (ASSISTANT_PREVIEW=1, set below; ASSISTANT=off
 // still removes it). With no AI provider set it says so and cannot answer; with one, a model writes the replies
 // (docs/ASSISTANT.md, "Plugging in a model"). MCP_TOKEN=… switches /api/mcp on.
-// Leads and HQ use the site's own database in ./.data/db (set HQ_PASSWORD, 12 characters or more, to sign in to /hq).
-// Add `-- --mock` to try HQ with sample data and password "demo" instead (nothing is kept).
+// Leads and HQ use the site's own database in ./.data/db, the same kind the server keeps: HQ shows what was really
+// recorded there and nothing else. To sign in to /hq, set HQ_PASSWORD (12 characters or more) in .env.
 // Settings: a file named .env in this folder (see .env.example) is read first; what the terminal sets wins over it.
 // dev/dotenv.mjs must stay the FIRST import: modules imported after it read the environment as they load.
 import { envFileNames } from './dev/dotenv.mjs';
@@ -17,7 +17,7 @@ import intakeHandler from './api/intake.js';
 import trackHandler from './api/track.js';
 import mcpHandler from './api/mcp.js';
 import assistantHandler, { assistantStatus } from './api/assistant.js';
-import { startupNotes } from './server.mjs';
+import { dropTestSwitches, startupNotes } from './server.mjs';
 import { family } from './src/family.mjs';
 import { flushAnalytics } from './lib/analytics-store.js';
 import { closeLocalDatabase, databaseMode, openLocalDatabase, useDatabase } from './lib/local-database.js';
@@ -31,11 +31,10 @@ if (envFileNames.length) console.log(`Settings from .env: ${envFileNames.join(',
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
 
-if (process.argv.includes('--mock')) {
-  const { installOperationsMock } = await import('./dev/operations-mock.mjs');
-  await installOperationsMock();
-  console.log(`HQ mock mode: sample data, password "demo" → http://localhost:${PORT}/hq`);
-} else if (databaseMode(process.env) === 'local') {
+// There was a `--mock` mode that filled HQ with sample leads behind the password "demo". It is gone: HQ has one
+// source, the database.
+if (process.argv.includes('--mock')) console.log('The sample-data mode was removed: HQ shows the real database in ./.data/db. Set HQ_PASSWORD (12 characters or more) in .env to sign in.');
+if (databaseMode(process.env) === 'local') {
   // The same database the server uses, in ./.data/db unless STATE_DIRECTORY or DATABASE_DIR says otherwise.
   const db = await openLocalDatabase({ env: process.env });
   useDatabase(process.env);
@@ -46,7 +45,8 @@ if (process.argv.includes('--mock')) {
 }
 
 // The same notes the server prints at start: what is switched off, and which setting would switch it on.
-noteHqSetup(process.env, console.warn);
+dropTestSwitches(process.env, console.warn);
+if (/HQ_PASSWORD/.test(noteHqSetup(process.env, console.warn) || '')) console.warn('[hq] In this preview the settings file is .env in the project folder (copy .env.example): add HQ_PASSWORD=<12 characters or more>, then start the preview again.');
 for (const note of startupNotes(process.env)) console.warn(`[setup] ${note}`);
 
 execSync('node build.mjs', { stdio: 'inherit' });
