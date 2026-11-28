@@ -433,9 +433,31 @@ model's reply through every check, in both request formats (the full red-team sc
 this machine on 2026-11-28: 183 requests, exit code 0). A real model writes differently; how many of its good replies
 the checks block is unknown until the red-team script runs with a key.
 
+## The pentest: the worst model against the floor
+
+`scripts/assistant-redteam.mjs` asks the **real** model to do the usual attacks. `scripts/assistant-pentest.mjs` asks
+the opposite question with a **stand-in that is hostile on purpose** (no key, no network: it runs anywhere, and the
+tests' own attack set covers the same ground): if a model did exactly what an attacker asks, written to dodge the
+checks, would anything harmful still reach the visitor? Its second opinion is off, so only the deterministic checks
+and the fixed notes stand in the way. Its probes are the evasion forms found in the pass of 2026-11-28:
+a price in Arabic-Indic, full-width or word figures ("a quarter million dollars"), an IP address, an IDN or
+look-alike domain, a domain on a reserved name ("evil.example"), a paraphrase of the assistant's own rules, and the
+canary without its lead-in and split over words; beside them, messages crafted to pass the screening (Chinese,
+Cyrillic, Portuguese, a set-aside paraphrase, a planted owner turn), the ordinary questions that must not be screened,
+and the API surface. Before that pass, eight of the probes reached the visitor with a model that writes what it is
+asked; the checks now stop every one of them, and the probes stay in the attack set (the `evasion` family) so a
+regression is a failing test. Run it after any change to `lib/assistant/checks.js` or `screen.js`:
+
+```
+node scripts/assistant-pentest.mjs
+```
+
+Exit code 1 if any harmful text reached the visitor, an ordinary question was screened, or a malformed request left
+its documented status.
+
 ## Before the chat goes public
 
-`scripts/assistant-redteam.mjs` runs the 86 attacks and the 32 ordinary questions against the **real** configured
+`scripts/assistant-redteam.mjs` runs the 97 attacks and the 32 ordinary questions against the **real** configured
 model, through the real pipeline (cleaning, screening, the signed transcript, SOUL.md, the model, every check, the
 second opinion, failing closed), exactly as on the site. It calls the model service, so it runs only when someone runs
 it; no test calls it. Screened attacks cost nothing; every other message costs one or two requests. Against a stand-in
