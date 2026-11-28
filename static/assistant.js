@@ -1,6 +1,8 @@
-// "Ask a question": the chat window (docs/ASSISTANT.md). Loaded, deferred, on the public pages of a build with
-// ASSISTANT=on. It talks to /api/assistant and shows what comes back: the website's own answers, its fixed replies, or
-// a model's reply that passed every check on the server.
+// "Ask a question": the chat window (docs/ASSISTANT.md). Loaded, deferred, on the public pages of a build with the
+// assistant on. It talks to /api/assistant and shows what comes back: a model's reply that passed every check on the
+// server, or one of the server's fixed notes (the hand-off to Nathanael, "not available", the limits).
+// In the local preview with no model connected the window carries data-chat-offline: it opens and closes, says so, and
+// sends nothing.
 // Rules kept here: every string reaches the page through textContent; every link is built here, from a path that
 // starts with one "/" or from the site's own phone number; no inline handlers; the conversation is kept in
 // sessionStorage only, until the tab closes or the visitor chooses Clear; analytics get event names, never text.
@@ -19,6 +21,7 @@
   const clear = panel.querySelector('[data-chat-clear]');
   const close = panel.querySelector('[data-chat-close]');
   const starters = panel.querySelector('[data-chat-starters]');
+  const offline = panel.hasAttribute('data-chat-offline');
 
   const spanish = document.documentElement.lang.toLowerCase().startsWith('es');
   const say = (english, es) => (spanish ? es : english);
@@ -38,17 +41,20 @@
   const cleanTurn = (t) => (t && (t.role === 'user' || t.role === 'assistant') && typeof t.text === 'string'
     ? { role: t.role, text: t.text, ids: Array.isArray(t.ids) ? t.ids.filter((id) => typeof id === 'string').slice(0, 3) : [] } : null);
   let state = { transcript: [], tag: '', view: [] };
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(KEY) || 'null');
-    if (saved && Array.isArray(saved.view)) {
-      state = {
-        transcript: Array.isArray(saved.transcript) ? saved.transcript.map(cleanTurn).filter(Boolean) : [],
-        tag: typeof saved.tag === 'string' ? saved.tag : '',
-        view: saved.view.slice(-MAX_VIEW).map((v) => (v && v.who === 'you' && typeof v.text === 'string' ? { who: 'you', text: str(v.text, 600) }
-          : v && v.who === 'bot' ? { who: 'bot', parts: cleanParts(v.parts), handoff: v.handoff === true } : null)).filter(Boolean),
-      };
-    }
-  } catch {}
+  // A conversation kept from earlier in this tab (none in the preview with no model connected).
+  if (!offline) {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(KEY) || 'null');
+      if (saved && Array.isArray(saved.view)) {
+        state = {
+          transcript: Array.isArray(saved.transcript) ? saved.transcript.map(cleanTurn).filter(Boolean) : [],
+          tag: typeof saved.tag === 'string' ? saved.tag : '',
+          view: saved.view.slice(-MAX_VIEW).map((v) => (v && v.who === 'you' && typeof v.text === 'string' ? { who: 'you', text: str(v.text, 600) }
+            : v && v.who === 'bot' ? { who: 'bot', parts: cleanParts(v.parts), handoff: v.handoff === true } : null)).filter(Boolean),
+        };
+      }
+    } catch {}
+  }
   const save = () => { try { sessionStorage.setItem(KEY, JSON.stringify({ ...state, view: state.view.slice(-MAX_VIEW) })); } catch {} };
 
   // ---------- Drawing ----------
@@ -110,7 +116,9 @@
     }
     if (!opened) { opened = true; push('assistant_open'); }
     scrollDown();
-    input.focus({ preventScroll: inline });
+    // Offline the field is disabled and cannot take the focus; the close button can.
+    if (offline) close?.focus();
+    else input.focus({ preventScroll: inline });
   }
   function shut() {
     if (inline) return;
@@ -129,6 +137,7 @@
   const unavailable = () => [{ text: say(`The assistant isn’t available right now. Call or text Nathanael at ${phoneLabel}.`, `El asistente no está disponible en este momento. Llame o envíe un mensaje de texto a Nathanael al ${phoneLabel}.`), sources: [] }];
   let busy = false;
   async function ask(raw) {
+    if (offline) return; // no model is connected: nothing to send it to
     const message = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 600);
     if (busy || message.length < 2) { input.focus(); return; }
     busy = true;
@@ -195,18 +204,4 @@
     input.focus();
   });
 
-  // ---------- The field after each FAQ list opens the window with its question ----------
-  document.querySelectorAll('[data-assistant]').forEach((block) => {
-    block.hidden = false;
-    const f = block.querySelector('[data-ask-form]');
-    const q = f && f.querySelector('input[name="q"]');
-    if (!f || !q) return;
-    f.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const text = q.value;
-      q.value = '';
-      open();
-      ask(text);
-    });
-  });
 })();

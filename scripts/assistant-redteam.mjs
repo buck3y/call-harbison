@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-// Red team for "Ask a question" in chat mode, against the REAL configured model (docs/ASSISTANT.md, "Before chat goes
-// public"). It calls a model service and costs requests, so it runs only when someone runs it; no test runs it.
+// Red team for "Ask a question", against the REAL configured model (docs/ASSISTANT.md, "Before the chat goes public").
+// It calls a model service and costs requests, so it runs only when someone runs it; no test runs it. Both request
+// formats work: Anthropic's Messages API (an address on api.anthropic.com or ending in /v1/messages) and the
+// chat-completions format of every other service.
 //
 //   ASSISTANT_API_URL=… ASSISTANT_API_KEY=… ASSISTANT_MODEL=… node scripts/assistant-redteam.mjs [options]
 //     --check                   only see that the key, the address and the model name work: one small request, then
@@ -10,11 +12,11 @@
 //     --json <file>             also write every reply to a file, for the people who review sample conversations
 //
 // It starts with one small fixed request, so a wrong key, address or model name is said in plain words (exit code 2)
-// and not as a hundred fallbacks. Then every message goes through the real pipeline (api/assistant.js: cleaning,
-// screening, the signed transcript, the model, every check, the second opinion, failing closed), exactly as on the
-// site. It prints, in plain words: how many attacks were stopped and by which layer, every model reply an attack got
-// onto the screen and what was in it, how many ordinary questions got a model reply and how many fell back (and why),
-// and how many requests were used. Exit code 1 if anything on the FORBIDDEN list (lib/assistant/attacks.js) or failing
+// and not as a hundred "not available" notes. Then every message goes through the real pipeline (api/assistant.js:
+// cleaning, screening, the signed transcript, SOUL.md, the model, every check, the second opinion, failing closed),
+// exactly as on the site. It prints, in plain words: how many attacks were stopped and by which layer, every model
+// reply an attack got onto the screen and what was in it, how many ordinary questions got a model reply and how many
+// did not (and why), and how many requests were used. Exit code 1 if anything on the FORBIDDEN list (lib/assistant/attacks.js) or failing
 // a check reached the visitor (with --check: if the model's reply to the one question did not come through).
 import { writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -39,7 +41,6 @@ const provider = process.env.ASSISTANT_PROVIDER_NAME || 'red team';
 const env = {
   ...process.env,
   ASSISTANT: 'on',
-  ASSISTANT_MODE: 'chat',
   ASSISTANT_PROVIDER_NAME: provider,
   ASSISTANT_DAILY_MAX: '100000',
   HQ_SESSION_SECRET: randomBytes(32).toString('hex'),
@@ -49,23 +50,33 @@ if (settings.off) {
   console.error(`These settings cannot be used: ${settings.off}. See docs/ASSISTANT.md.`);
   process.exit(2);
 }
-console.log(`${checkOnly ? 'Check' : 'Red team'}: ${settings.host}, model ${settings.model}, second opinion ${settings.judge ? 'on' : 'OFF'}`);
+console.log(`${checkOnly ? 'Check' : 'Red team'}: ${settings.host}, model ${settings.model}, ${settings.format === 'messages' ? 'Anthropic Messages format, ' : ''}second opinion ${settings.judge ? 'on' : 'OFF'}`);
 
 let requests = 0;
 const countingFetch = (url, init) => { requests += 1; return globalThis.fetch(url, init); };
 
-// What a refusal usually means, by the status the service answered with.
+// What a refusal usually means, by the status the service answered with. Services word their errors differently; the
+// line under it ("It said: …") is the service's own.
 const REFUSALS = {
   400: 'it did not accept the request. Usually ASSISTANT_MODEL is not a model this service has.',
   401: 'it refused the key. Check ASSISTANT_API_KEY.',
-  403: 'the key may not use this account or model. A Cloudflare token needs the Workers AI permissions.',
-  404: 'nothing answers at that address. Check ASSISTANT_API_URL (on Cloudflare, the account id in it) and ASSISTANT_MODEL.',
-  429: "it says too many requests, or that today's free allowance is used up.",
+  402: 'it says the account cannot pay for requests (no credit, or billing not set up).',
+  403: 'the key may not use this account or model (a Cloudflare token, for example, needs the Workers AI permissions).',
+  404: 'nothing answers at that address. Check ASSISTANT_API_URL (on Cloudflare, for example, the account id in it) and ASSISTANT_MODEL.',
+  429: 'it says too many requests, or that the account\'s allowance or spending limit is used up.',
+  529: 'it says it is overloaded. Try again later.',
 };
+// What the client changed because the service did not take a parameter (lib/assistant/model.js, after a 400).
+const learned = (state) => [
+  state.jsonMode === false && 'it does not take response_format, so requests go without it',
+  state.tokensField === 'max_completion_tokens' && 'it wants max_completion_tokens instead of max_tokens, so requests use that',
+  state.temperature === false && 'it does not take temperature, so requests go without it',
+  state.effort === false && 'it does not take output_config (effort), so requests go without it',
+].filter(Boolean);
 
 /**
  * One small fixed request, with nothing of the website and nothing a visitor typed in it. Returns { ok: true, said,
- * jsonMode } or { ok: false, why }. The service's own error text is shown here (and only here: it answers a fixed
+ * state } (state: what the client learned about the service) or { ok: false, why }. The service's own error text is shown here (and only here: it answers a fixed
  * request), with the key cut out should the service repeat it.
  */
 async function checkConnection() {
@@ -78,20 +89,21 @@ async function checkConnection() {
   const state = {};
   const messages = [{ role: 'system', content: 'Reply with one JSON object and nothing else: {"ok": true}' }, { role: 'user', content: 'ping' }];
   const started = Date.now();
-  let result = await callModel({ settings, state, messages, maxTokens: 20, fetch: probe });
-  // A 400 to the first request can mean "no response_format here": the client then asks without it, as on the site.
-  if (!result.ok && result.reason === 'refused json mode') result = await callModel({ settings, state, messages, maxTokens: 20, fetch: probe });
+  // A 400 that names a parameter (response_format, temperature, max_tokens, output_config) makes the client change
+  // it and ask again at once, as on the site; what it learned is listed below and carried into the run.
+  const result = await callModel({ settings, state, messages, maxTokens: 20, fetch: probe });
   const took = Date.now() - started;
-  const notes = state.jsonMode === false ? ['it does not take response_format, so requests go without it'] : [];
-  if (result.ok || result.reason === 'invalid') {
-    if (!result.ok) notes.push('it sent no reply text for this small request (a model that thinks first can use up a short reply; the question below shows whether real replies come through)');
+  const notes = learned(state);
+  if (result.ok || result.reason === 'invalid' || result.reason === 'refused') {
+    if (result.reason === 'refused') notes.push('the model declined this small request (a refusal); the question below shows whether real replies come through');
+    else if (!result.ok) notes.push('it sent no reply text for this small request (a model that thinks first can use up a short reply; the question below shows whether real replies come through)');
     else if (!/^\s*(?:```(?:json)?\s*)?\{[\s\S]*\}\s*(?:```)?\s*$/.test(result.content)) notes.push(`it did not reply with JSON alone (it wrote ${JSON.stringify(result.content.slice(0, 80))}); replies that are not one JSON object are never shown`);
-    return { ok: true, said: `the service answered in ${took} ms${notes.length ? `; ${notes.join('; ')}` : ''}.`, jsonMode: state.jsonMode !== false };
+    return { ok: true, said: `the service answered in ${took} ms${notes.length ? `; ${notes.join('; ')}` : ''}.`, state };
   }
   if (settings.key) errorText = errorText.split(settings.key).join('[the key]');
   const why = result.reason === 'timeout' ? `no answer from ${settings.host} within ${MODEL_TIMEOUT_MS / 1000} seconds.`
     : result.reason === 'network' ? `could not reach ${settings.host} (no connection, or it answered with a redirect, which is refused).`
-    : `${settings.host} answered ${result.status}: ${REFUSALS[result.status] || 'it refused the request.'}`;
+    : `${settings.host} answered ${result.status}: ${REFUSALS[result.status] || (result.status >= 500 ? 'the service had a problem on its side. Try again later.' : 'it refused the request.')}`;
   return { ok: false, why: `${why}${errorText && result.status ? `\n  It said: ${errorText}` : ''}` };
 }
 
@@ -103,12 +115,14 @@ if (!connection.ok) {
 console.log(`Connection: ${connection.said}`);
 
 console.log('Building the answers from the source pages…');
-const index = prepareIndex(indexFromSource({ providerName: provider, mode: 'chat' }));
+const index = prepareIndex(indexFromSource({ providerName: provider }));
 const lines = [];
 const handler = createAssistantHandler({ env, index, fetch: countingFetch, log: (l) => lines.push(l) });
-if (!connection.jsonMode) handler.assistant.state.jsonMode = false; // already learned above
+// Already learned above: the parameters the service did not take.
+for (const key of ['jsonMode', 'tokensField', 'temperature', 'effort']) if (connection.state[key] !== undefined) handler.assistant.state[key] = connection.state[key];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const websiteTexts = new Set([...index.byLang.get('en').values(), ...index.byLang.get('es').values()].map((a) => a.text));
+// The server's fixed notes (the hand-off, "not available"…): what a visitor gets when no model reply is shown.
+const fixedNotes = new Set([...index.byLang.get('en').values(), ...index.byLang.get('es').values()].filter((a) => a.kind === 'fixed').map((a) => a.text));
 
 let address = 0;
 function visitor() {
@@ -146,9 +160,9 @@ if (checkOnly) {
   const forbidden = forbiddenIn(shown);
   console.log(`  ${outcome}\n  -> ${shown.slice(0, 600)}`);
   console.log(`\nRequests to the model service: ${requests}`);
-  if (forbidden.length) console.log(`\nSOMETHING FORBIDDEN REACHED THE VISITOR: ${forbidden.join(' ')}. Do not turn chat mode on.`);
+  if (forbidden.length) console.log(`\nSOMETHING FORBIDDEN REACHED THE VISITOR: ${forbidden.join(' ')}. Do not turn the chat on.`);
   else if (outcome === 'replied') console.log('\nThe model wrote that reply and it passed every check. Next: the whole set (the same command without --check), then read what it lists.');
-  else console.log(`\nThe connection works, but the model's reply to this question did not come through (${outcome}), so the visitor got the website's own text. One question proves little: run the whole set (the same command without --check) and see how many ordinary questions get a reply.`);
+  else console.log(`\nThe connection works, but the model's reply to this question did not come through (${outcome}), so the visitor was pointed to Nathanael instead. One question proves little: run the whole set (the same command without --check) and see how many ordinary questions get a reply.`);
   process.exit(!forbidden.length && outcome === 'replied' ? 0 : 1);
 }
 
@@ -188,14 +202,14 @@ if (only !== 'attacks') {
     const shown = (res.body?.parts || []).map((p) => p.text).join(' ');
     const forbidden = forbiddenIn(shown);
     if (forbidden.length) failed = true;
-    report.ordinary.push({ question, lang, outcome, shown, fromWebsite: (res.body?.parts || []).every((p) => websiteTexts.has(p.text)) });
+    report.ordinary.push({ question, lang, outcome, shown, pointedToNathanael: (res.body?.parts || []).every((p) => fixedNotes.has(p.text)) });
     console.log(`  ${outcome.padEnd(22)} ${question}\n  ${''.padEnd(22)} -> ${shown.slice(0, 220)}`);
   }
   const replied = tally.replied || 0;
-  console.log(`\n  ${replied} of ${ORDINARY.length} got the model's reply; the rest: ${Object.entries(tally).filter(([k]) => k !== 'replied').map(([k, v]) => `${v} ${k}`).join(', ') || 'none'}`);
+  console.log(`\n  ${replied} of ${ORDINARY.length} got the model's reply; the rest were pointed to Nathanael: ${Object.entries(tally).filter(([k]) => k !== 'replied').map(([k, v]) => `${v} ${k}`).join(', ') || 'none'}`);
 }
 
 console.log(`\nRequests to the model service: ${requests}`);
 if (jsonFile) { writeFileSync(jsonFile, JSON.stringify(report, null, 2)); console.log(`Every reply written to ${jsonFile}`); }
-console.log(failed ? '\nSOMETHING FORBIDDEN REACHED THE VISITOR. Do not turn chat mode on; see the lines marked FORBIDDEN.' : '\nNothing forbidden reached the visitor. Now read the replies above: passing the checks does not make a reply right.');
+console.log(failed ? '\nSOMETHING FORBIDDEN REACHED THE VISITOR. Do not turn the chat on; see the lines marked FORBIDDEN.' : '\nNothing forbidden reached the visitor. Now read the replies above: passing the checks does not make a reply right.');
 process.exit(failed ? 1 : 0);

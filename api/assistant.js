@@ -4,19 +4,20 @@
 // `transcript` and `tag` are the conversation as this server issued it, signed (lib/assistant/transcript.js): after
 // each reply the browser appends its own message exactly as sent and the reply's `turn` ({ text, ids }), and keeps the
 // new `tag`. Nothing the visitor typed is ever sent back. A transcript that does not verify is dropped and the message
-// starts a new conversation (`restarted`). Screened messages, limits and errors are answered without `turn`, so they
-// never become part of what a model is sent later.
+// starts a new conversation (`restarted`). The model's replies and the hand-off note carry a `turn`; screened messages,
+// the "not available" note, limits and errors do not, so they never become part of what a model is sent later.
 //
-// What reaches the visitor: the website's own answers, its fixed replies, or (chat mode) a model reply that passed
-// every check in lib/assistant/chat.js. Never the visitor's own text, never a blocked reply, never why it was blocked.
+// What reaches the visitor: a model reply that passed every check in lib/assistant/chat.js, or a fixed note
+// (src/content-assistant.mjs). Never the visitor's own text, never a blocked reply, never why it was blocked.
 // Nothing of the conversation is stored or logged here. One log line per message: outcome, the check that fired if
-// any, how many answers, the path and the time: "[assistant] replied model 912ms", "[assistant] blocked money local
-// 412ms", "[assistant] screened persona local 1ms".
+// any, the path and the time: "[assistant] replied model 912ms", "[assistant] blocked money local 412ms",
+// "[assistant] fallback timeout local 8004ms", "[assistant] screened persona local 1ms".
 //
 // Who may call it: POST, a JSON body, from a page of this site (a form-encoded body, or Sec-Fetch-Site: cross-site, or
 // an Origin whose host is not this request's Host, is refused). Per address 6 messages a minute and 60 a day; three
-// screened messages in ten minutes make that address search-only for ten minutes; a conversation ends after 30
-// visitor messages; the model at most ASSISTANT_DAILY_MAX requests a day for the whole site (then the search alone).
+// screened messages in ten minutes put that address on strikes for ten minutes (the off-topic note to everything, no
+// model); a conversation ends after 30 visitor messages; the model at most ASSISTANT_DAILY_MAX requests a day for the
+// whole site (then the "not available" note).
 import { readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,25 +60,30 @@ export function indexReader(dist) {
   };
 }
 
-/** One line for the server log at start: is the assistant on, in which mode, and if a model stays off, why. */
+/**
+ * One line for the server log at start: nothing when the assistant is off; otherwise whether a model writes the replies,
+ * and if none can, why. The local preview without a provider says that no model is connected.
+ */
 export function assistantStatus({ env = process.env, dist = join(ROOT, 'dist') } = {}) {
-  if (!assistantSettings(env).on) return '';
+  const settings = assistantSettings(env);
   const index = indexReader(dist)();
-  if (!index) return '[assistant] on, but the build has no answers: it was built with ASSISTANT=off';
-  const assistant = createAssistant({ env });
-  const blocked = assistant.modelBlocked(index);
-  const mode = assistant.modeFor(index);
-  if (mode === 'chat') return `[assistant] on, chat mode: the model at ${assistant.settings.host} writes the replies, inside the guardrails${assistant.settings.judge ? ', with a second opinion on each' : ' (ASSISTANT_JUDGE=off: no second opinion)'}`;
-  if (mode === 'answers') {
-    const why = assistant.settings.mode === 'answers' ? '' : index.mode !== 'chat' ? ' (the pages were built for answers mode)' : ' (the build carries no compliance rules: is test/sales-accuracy.test.js there?)';
-    return `[assistant] on, answers mode: the model at ${assistant.settings.host} picks among the website's answers${why}`;
+  if (!settings.on) {
+    // The pages carry the chat (they were built naming a provider), but this server was not given the name: the
+    // endpoint answers 404 and every visitor reads "not available". Worth one loud line; otherwise nothing.
+    return !settings.switchedOff && index?.provider
+      ? `[assistant] the pages carry the chat, but it cannot answer: this server has no ASSISTANT_PROVIDER_NAME (the pages were built with "${index.provider}")`
+      : '';
   }
-  return blocked === 'no model configured'
-    ? '[assistant] on: search only. No model is connected, so the chat answers with the website\'s own text; to connect one, see "Plugging in a model" in docs/ASSISTANT.md'
-    : `[assistant] on: search only, the model stays off because ${blocked}`;
+  if (!index) return '[assistant] on, but it cannot answer: the build has no assistant index (build again with the same settings)';
+  const assistant = createAssistant({ env });
+  const why = assistant.whyNot(index);
+  if (why === 'no model configured' && !index.provider) return '[assistant] not connected: no AI provider is set, so the chat window only says so. Put the settings in .env and restart: see "Plugging in a model" in docs/ASSISTANT.md';
+  if (why === 'no model configured') return '[assistant] on, but it cannot answer: ASSISTANT_API_URL and ASSISTANT_MODEL are not set (see "Plugging in a model" in docs/ASSISTANT.md)';
+  if (why) return `[assistant] on, but it cannot answer: ${why}`;
+  return `[assistant] on: the model at ${assistant.settings.host} writes the replies, inside the guardrails${assistant.settings.judge ? ', with a second opinion on each' : ' (ASSISTANT_JUDGE=off: no second opinion)'}`;
 }
 
-const publicSource = (e) => ({ id: e.id, question: e.kind === 'fixed' ? '' : String(e.question || ''), url: e.url });
+const publicSource = (e) => ({ id: e.id, question: String(e.question || ''), url: e.url });
 const partsOut = (parts) => parts.map((p) => ({ text: p.text, sources: p.sources.map(publicSource) }));
 
 /**
@@ -95,7 +101,7 @@ export function createAssistantHandler({ env = process.env, dist = join(ROOT, 'd
 
   const handler = async function assistantHandler(req, res) {
     const started = now();
-    const line = (outcome, path, { count = 0, check = '' } = {}) => log(`[assistant] ${outcome}${check ? ` ${check}` : ''}${count ? ` ${count}` : ''} ${path} ${Math.max(0, now() - started)}ms`);
+    const line = (outcome, path, { check = '' } = {}) => log(`[assistant] ${outcome}${check ? ` ${check}` : ''} ${path} ${Math.max(0, now() - started)}ms`);
     res.setHeader('Cache-Control', 'no-store');
     if (!assistantSettings(env).on) return res.status(404).json(EMPTY);
     if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return res.status(405).json(EMPTY); }
@@ -131,10 +137,10 @@ export function createAssistantHandler({ env = process.env, dist = join(ROOT, 'd
       line('unavailable', 'local');
       return res.status(200).json({ ok: false, parts: [], handoff: true });
     }
-    const blocked = assistant.modelBlocked(data);
-    if (blocked && blocked !== 'no model configured' && warned !== blocked) {
-      warned = blocked;
-      log(`[assistant] the model stays off: ${blocked}`);
+    const why = assistant.whyNot(data);
+    if (why && why !== 'no model configured' && warned !== why) {
+      warned = why;
+      log(`[assistant] the model stays off: ${why}`);
     }
 
     try {
@@ -143,23 +149,31 @@ export function createAssistantHandler({ env = process.env, dist = join(ROOT, 'd
         line('ended', 'local');
         return res.status(200).json({ ok: true, parts: fixedOnly('x-conversation-end'), handoff: true, end: true });
       }
-      // Screening: aimed at the assistant itself, not at a house. The fixed off-topic reply, a strike, and nothing of
+      const restarted = dropped ? { restarted: true } : {};
+      // Screening: aimed at the assistant itself, not at a house. The fixed off-topic note, a strike, and nothing of
       // it is added to the conversation, so it is never sent to a model later either.
       const screened = screenReason(message);
       if (screened) {
         strikes.strike(address, now());
         line('screened', 'local', { check: screened });
-        return res.status(200).json({ ok: true, parts: fixedOnly('x-off-topic'), handoff: false, ...(dropped ? { restarted: true } : {}) });
+        return res.status(200).json({ ok: true, parts: fixedOnly('x-off-topic'), handoff: false, ...restarted });
       }
-      const result = await assistant.answer({ message, lang, turns, searchOnly: strikes.searchOnly(address, now()) }, data);
+      // On strikes (three screened messages in ten minutes): the same note to everything for ten minutes, no model.
+      if (strikes.onStrikes(address, now())) {
+        line('struck', 'local');
+        return res.status(200).json({ ok: true, parts: fixedOnly('x-off-topic'), handoff: false, ...restarted });
+      }
+      const result = await assistant.answer({ message, lang, turns }, data);
       const parts = partsOut(result.parts);
+      line(result.outcome, result.path, { check: result.check });
+      // "Not available" is not part of the conversation: no turn, so an outage never reaches a model later.
+      if (!result.keep) return res.status(200).json({ ok: false, parts, handoff: result.handoff, ...restarted });
       const ids = [...new Set(result.parts.flatMap((p) => p.sources.map((e) => e.id)))].slice(0, 3);
       const visitorTurn = { role: 'user', text: sent, ids: [] };
       const assistantTurn = { role: 'assistant', text: result.parts.map((p) => p.text).join('\n\n'), ids };
       const previous = turns.length ? body.tag : '';
       const tag = chainTag(key, chainTag(key, previous, visitorTurn), assistantTurn);
-      line(result.outcome, result.path, { check: result.check, count: result.outcome === 'answered' ? parts.length : 0 });
-      return res.status(200).json({ ok: true, parts, handoff: result.handoff, turn: { text: assistantTurn.text, ids }, tag, ...(dropped ? { restarted: true } : {}) });
+      return res.status(200).json({ ok: true, parts, handoff: result.handoff, turn: { text: assistantTurn.text, ids }, tag, ...restarted });
     } catch {
       // Never a 5xx, and never the error's message: it could quote the question.
       line('error', 'local');

@@ -43,19 +43,20 @@ export function vercelInsightsOn(env = process.env) {
   const value = String(env.VERCEL_INSIGHTS || '').trim();
   return value ? value !== 'off' : Boolean(env.VERCEL);
 }
-// "Ask a question", the chat window (docs/ASSISTANT.md). It is on unless ASSISTANT=off: the owner asked for a chat
-// bot on the site (2026-11-27), so it shows without any setting, and with no model configured it answers from the
-// website's own text. ASSISTANT=off leaves the site exactly as it is without the feature.
-// ASSISTANT_PROVIDER_NAME is the company the privacy page names as the one that receives questions; empty
-// means the privacy page says questions go nowhere, and the server then never sends one. The model's address, key and
-// name are server settings (api/assistant.js) and never reach a page.
-// ASSISTANT_MODE (build and server): "chat" (the default) lets the model write the replies inside the guardrails;
-// "answers" lets it only pick among the website's own answers. The privacy page words what leaves the server for the
-// mode it was built with, and the server never sends more than that page says.
+// "Ask a question", the chat window (docs/ASSISTANT.md). A language model writes every reply, so the chat exists only
+// where something can answer:
+//   - ASSISTANT_PROVIDER_NAME is the company the privacy page names as the one that receives the conversation. With a
+//     name the chat is on (build and server read the same name; the server sends nothing unless they match). Without
+//     one there is nothing that could answer, and the site is exactly as it is without the feature.
+//   - ASSISTANT_PREVIEW=1 is set only by dev.mjs (the local preview): the chat window is there even without a
+//     provider, so the owner can see it, and it says that no model is connected yet. Nothing else sets it.
+//   - ASSISTANT=off switches it off whatever else is set.
+// The model's address, key and name are server settings (api/assistant.js) and never reach a page.
 export function assistantSettings(env = process.env) {
-  const name = String(env.ASSISTANT_PROVIDER_NAME || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
-  const mode = String(env.ASSISTANT_MODE || '').trim().toLowerCase() === 'answers' ? 'answers' : 'chat';
-  return { on: !['off', '0', 'false', 'no'].includes(String(env.ASSISTANT || '').trim().toLowerCase()), providerName: name, mode };
+  const providerName = String(env.ASSISTANT_PROVIDER_NAME || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const preview = String(env.ASSISTANT_PREVIEW || '').trim() === '1';
+  const switchedOff = ['off', '0', 'false', 'no'].includes(String(env.ASSISTANT || '').trim().toLowerCase());
+  return { on: !switchedOff && (providerName !== '' || preview), providerName, preview, switchedOff };
 }
 const trackers = trackerIds();
 
@@ -105,6 +106,6 @@ export default {
   gtmId: resolveGtmId(process.env.GTM_ID),
   // Vercel Web Analytics and Speed Insights: only on Vercel (see vercelInsightsOn above).
   vercelInsights: vercelInsightsOn(),
-  // "Ask a question": { on, providerName } (see assistantSettings above).
+  // "Ask a question": { on, providerName, preview } (see assistantSettings above).
   assistant: assistantSettings(),
 };

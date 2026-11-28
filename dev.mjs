@@ -1,6 +1,7 @@
 // Local preview: builds the site, serves ./dist with clean URLs, and runs the same API routes as server.mjs. Run: npm run dev
-// The chat window ("Ask a question") is on unless ASSISTANT=off, and answers by search until a model is set
-// (docs/ASSISTANT.md, "Plugging in a model"); MCP_TOKEN=… switches /api/mcp on.
+// The chat window ("Ask a question") is always there in the preview (ASSISTANT_PREVIEW=1, set below; ASSISTANT=off
+// still removes it). With no AI provider set it says so and cannot answer; with one, a model writes the replies
+// (docs/ASSISTANT.md, "Plugging in a model"). MCP_TOKEN=… switches /api/mcp on.
 // Leads and HQ use the site's own database in ./.data/db (set HQ_PASSWORD, 12 characters or more, to sign in to /hq).
 // Add `-- --mock` to try HQ with sample data and password "demo" instead (nothing is kept).
 import { createServer } from 'node:http';
@@ -17,6 +18,10 @@ import { startupNotes } from './server.mjs';
 import { family } from './src/family.mjs';
 import { flushAnalytics } from './lib/analytics-store.js';
 import { closeLocalDatabase, databaseMode, openLocalDatabase, useDatabase } from './lib/local-database.js';
+
+// The preview always shows the chat window, so the owner can find it: with no provider set it says that no model is
+// connected. Only this file sets ASSISTANT_PREVIEW; the build below inherits it. Never server.mjs, never deploy.sh.
+if (!process.env.ASSISTANT_PREVIEW) process.env.ASSISTANT_PREVIEW = '1';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
@@ -44,7 +49,7 @@ execSync('node build.mjs', { stdio: 'inherit' });
 const DIST_ROOT = resolve('dist');
 // The routes server.mjs runs. Keep the two lists the same: a route missing here works on the server and not in the preview.
 const API = { '/api/leads': handler, '/api/hq': hqHandler, '/api/intake': intakeHandler, '/api/track': trackHandler, '/api/mcp': mcpHandler, '/api/assistant': assistantHandler };
-// Whether "Ask a question" is on, and whether a model or the search alone answers.
+// Whether "Ask a question" is on, and whether a model can answer.
 const assistantLine = assistantStatus({ env: process.env, dist: DIST_ROOT });
 if (assistantLine) console.log(assistantLine);
 const types = {

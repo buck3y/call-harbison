@@ -18,7 +18,8 @@ export function buildPages() {
     ['about.html', aboutPage(), '/about'],
     ['how-it-works.html', howItWorksPage(), '/how-it-works'],
     ['contact.html', contactPage(), '/contact'],
-    // "Ask a question" exists only in a build with ASSISTANT=on (docs/ASSISTANT.md).
+    // "Ask a question" exists only in a build with the assistant on: a provider named, or the local preview
+    // (site.config.mjs assistantSettings, docs/ASSISTANT.md).
     ...(site.assistant?.on ? [['ask.html', askPage(), '/ask']] : []),
     ...inquiryPages.map(item => [`${item.slug}.html`, inquiryPage(item), `/${item.slug}`, '2026-11-06']),
     [`${family.path.slice(1)}.html`, familyPage(), family.path],

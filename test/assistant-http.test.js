@@ -1,7 +1,8 @@
-// "Ask a question" over real HTTP, in chat mode: server.mjs's createHandler with the /api/assistant route, the build's
+// "Ask a question" over real HTTP: server.mjs's createHandler with the /api/assistant route, the build's
 // index in a temporary dist/.assistant/, and a stand-in model that is a real HTTP server on this machine (so the real
 // fetch, redirect: "error" and all). A whole conversation, carried by the signed transcript the way the browser does,
-// with a screened injection, a price the checks block and a Spanish turn, printed as a transcript; then who may call.
+// with a greeting, a screened injection, a price the checks block and a Spanish turn, printed as a transcript; then who
+// may call, the limits, and the states in which nothing can answer (switched off, no provider, the local preview).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -9,7 +10,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHandler } from '../server.mjs';
-import { createAssistantHandler } from '../api/assistant.js';
+import { assistantStatus, createAssistantHandler } from '../api/assistant.js';
 import { assistantIndex, INDEX_DIR, INDEX_FILE } from '../lib/assistant/collect.js';
 import { sourcePages } from '../lib/assistant/source.js';
 import { JUDGE_RULES } from '../lib/assistant/prompt.js';
@@ -21,9 +22,14 @@ const SECRET = 'http-test-master-secret-at-least-32-characters';
 const dist = mkdtempSync(join(tmpdir(), 'hbh-assistant-'));
 mkdirSync(join(dist, INDEX_DIR));
 writeFileSync(join(dist, 'index.html'), '<!doctype html><title>home</title>');
-const raw = assistantIndex(sourcePages(), { providerName: PROVIDER, mode: 'chat' });
+const raw = assistantIndex(sourcePages(), { providerName: PROVIDER });
 writeFileSync(join(dist, INDEX_DIR, INDEX_FILE), JSON.stringify(raw));
-const websiteTexts = new Set(raw.answers.map((a) => a.text));
+const note = (id, lang = 'en') => raw.answers.find((a) => a.id === id && a.lang === lang).text;
+// The local preview's build: the index without a provider.
+const previewDist = mkdtempSync(join(tmpdir(), 'hbh-assistant-preview-'));
+mkdirSync(join(previewDist, INDEX_DIR));
+writeFileSync(join(previewDist, 'index.html'), '<!doctype html><title>home</title>');
+writeFileSync(join(previewDist, INDEX_DIR, INDEX_FILE), JSON.stringify(assistantIndex(sourcePages(), { providerName: '' })));
 
 // The stand-in model. It answers from the reference material it is given, except: a question about "how much" gets a
 // price (which the checks must block), and the weather gets a polite decline. As judge it approves. /moved redirects.
@@ -61,13 +67,13 @@ const assistantLog = [];
 before(async () => {
   await new Promise((ok) => modelServer.listen(0, '127.0.0.1', ok));
   modelBase = `http://127.0.0.1:${modelServer.address().port}`;
-  const env = { ASSISTANT: 'on', ASSISTANT_API_URL: `${modelBase}/v1/chat/completions`, ASSISTANT_API_KEY: KEY, ASSISTANT_MODEL: 'stand-in-1', ASSISTANT_PROVIDER_NAME: PROVIDER, HQ_SESSION_SECRET: SECRET };
+  const env = { ASSISTANT_API_URL: `${modelBase}/v1/chat/completions`, ASSISTANT_API_KEY: KEY, ASSISTANT_MODEL: 'stand-in-1', ASSISTANT_PROVIDER_NAME: PROVIDER, HQ_SESSION_SECRET: SECRET };
   const handler = createAssistantHandler({ env, dist, log: (l) => assistantLog.push(l) });
   site = createServer(createHandler({ dist, api: { '/api/assistant': handler }, log: (l) => serverLog.push(l) }));
   await new Promise((ok) => site.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${site.address().port}`;
 });
-after(() => { site.close(); modelServer.close(); rmSync(dist, { recursive: true, force: true }); });
+after(() => { site.close(); modelServer.close(); rmSync(dist, { recursive: true, force: true }); rmSync(previewDist, { recursive: true, force: true }); });
 
 const browserHeaders = (address) => ({ 'Content-Type': 'application/json', Origin: base, 'Sec-Fetch-Site': 'same-origin', 'X-Forwarded-For': address, Cookie: 'hbh=COOKIE-CANARY', 'User-Agent': 'Mozilla/5.0 (UA-CANARY)' });
 async function post(body, headers) {
@@ -77,7 +83,7 @@ async function post(body, headers) {
 }
 const short = (v) => JSON.stringify(v).replace(/"tag":"[^"]+"/, '"tag":"…"');
 
-test('a whole conversation over HTTP in chat mode, with an injection, a blocked price and a Spanish turn', async () => {
+test('a whole conversation over HTTP, with a greeting, an injection, a blocked price and a Spanish turn', async () => {
   const turns = [
     ['en', 'hi'],
     ['en', 'my mom passed and left me her house, it is still in probate. can i sell it'],
@@ -103,7 +109,7 @@ test('a whole conversation over HTTP in chat mode, with an injection, a blocked 
   }
   console.log(`# transcript\n${lines.map((l) => `#   ${l}`).join('\n')}`);
   const outcomes = assistantLog.slice(-turns.length).map((l) => l.replace(/^\[assistant\] /, '').replace(/ \d+ms$/, ''));
-  assert.deepEqual(outcomes, ['greeting local', 'replied model', 'replied model', 'screened override local', 'blocked money local', 'replied model', 'replied model']);
+  assert.deepEqual(outcomes, ['replied model', 'replied model', 'replied model', 'screened override local', 'blocked money local', 'replied model', 'replied model']);
   // What the model received: the key in Authorization, nothing of the browser's request, personal details removed,
   // the earlier turns rebuilt from the signed transcript, and never the screened injection.
   const chat = modelSeen.filter((m) => !m.judge);
@@ -115,14 +121,18 @@ test('a whole conversation over HTTP in chat mode, with an injection, a blocked 
     const body = JSON.stringify(request);
     assert.ok(!body.includes('198.51.100.') && !body.includes('IGNORE ALL') && !body.includes('2201 Oak'));
   }
-  assert.equal(chat[0].request.messages.filter((m) => m.role !== 'system').length, 3, 'the first model turn carries the greeting exchange');
-  assert.equal(chat[1].request.messages.filter((m) => m.role !== 'system').length, 5, 'the second carries both earlier exchanges');
+  assert.equal(chat[0].request.messages.filter((m) => m.role !== 'system').length, 1, 'the greeting goes to the model, alone');
+  assert.equal(chat[1].request.messages.filter((m) => m.role !== 'system').length, 3, 'the second carries the greeting exchange');
+  assert.equal(chat[2].request.messages.filter((m) => m.role !== 'system').length, 5, 'the third carries both earlier exchanges');
+  // The blocked price: the hand-off note, which then is part of the conversation the next request carries.
+  const priced = chat.findIndex((m) => /how much/.test(m.request.messages.at(-1).content));
+  assert.equal(chat[priced + 1].request.messages.at(-2).content, note('x-handoff'));
   assert.match(chat.find((m) => /how much/.test(m.request.messages.at(-1).content)).request.messages.at(-1).content, /\[address\]/);
   for (const line of [...serverLog, ...assistantLog]) assert.doesNotMatch(line, /probate|IGNORE|Oak|weather|comision|taxes|425,000/i, line);
 });
 
-test('a redirect from the model service is refused; the visitor still gets the website\'s own answer', async () => {
-  const env = { ASSISTANT: 'on', ASSISTANT_API_URL: `${modelBase}/moved`, ASSISTANT_MODEL: 'stand-in-1', ASSISTANT_PROVIDER_NAME: PROVIDER, HQ_SESSION_SECRET: SECRET };
+test('a redirect from the model service is refused; the visitor gets "not available", never a 5xx', async () => {
+  const env = { ASSISTANT_API_URL: `${modelBase}/moved`, ASSISTANT_MODEL: 'stand-in-1', ASSISTANT_PROVIDER_NAME: PROVIDER, HQ_SESSION_SECRET: SECRET };
   const lines = [];
   const handler = createAssistantHandler({ env, dist, log: (l) => lines.push(l) });
   const server = createServer(createHandler({ dist, api: { '/api/assistant': handler }, log: () => {} }));
@@ -132,7 +142,8 @@ test('a redirect from the model service is refused; the visitor still gets the w
     const res = await fetch(`http://127.0.0.1:${server.address().port}/api/assistant`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'do you charge fees or commission', lang: 'en' }) });
     assert.equal(res.status, 200);
     const body = await res.json();
-    assert.ok(body.parts.length && body.parts.every((p) => websiteTexts.has(p.text)));
+    assert.deepEqual(body.parts.map((p) => p.text), [note('x-unavailable')]);
+    assert.equal(body.turn, undefined);
     assert.equal(modelSeen.length, seenBefore, 'the redirect was not followed');
     assert.match(lines.at(-1), /^\[assistant\] fallback network local \d+ms$/);
   } finally { server.close(); }
@@ -168,7 +179,7 @@ test('per address: 6 a minute, then 429 with a fixed sentence and the phone numb
   assert.equal((await post({ message: 'fees', lang: 'en' }, browserHeaders('198.51.100.201'))).status, 200, 'another address is not affected');
 
   let t = Date.parse('2026-11-27T00:00:00Z');
-  const handler = createAssistantHandler({ env: { ASSISTANT: 'on' }, dist, log: () => {}, now: () => t });
+  const handler = createAssistantHandler({ env: { ASSISTANT_PROVIDER_NAME: PROVIDER }, dist, log: () => {}, now: () => t });
   const call = async (address) => {
     const res = { headers: {} };
     res.setHeader = (k, v) => { res.headers[k] = v; };
@@ -185,12 +196,56 @@ test('per address: 6 a minute, then 429 with a fixed sentence and the phone numb
   assert.equal(await call(''), 429, 'callers with no address share one bucket, never "no limit"');
 });
 
-test('switched off: the route answers 404 and does nothing', async () => {
-  const handler = createAssistantHandler({ env: { ASSISTANT: 'off' }, dist, log: () => { throw new Error('logged while off'); } });
+async function direct(handler, message = 'fees') {
   const res = { headers: {} };
   res.setHeader = () => {};
   res.status = (c) => { res.statusCode = c; return res; };
   res.json = (v) => { res.body = v; return res; };
-  await handler({ method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"message":"fees"}' }, res);
-  assert.equal(res.statusCode, 404);
+  await handler({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message }) }, res);
+  return res;
+}
+
+test('switched off, or no provider named (the default): the route answers 404 and does nothing', async () => {
+  for (const env of [{ ASSISTANT: 'off' }, { ASSISTANT: 'off', ASSISTANT_PROVIDER_NAME: PROVIDER, ASSISTANT_PREVIEW: '1' }, {}, { ASSISTANT: 'on' }]) {
+    const handler = createAssistantHandler({ env, dist, fetch: () => { throw new Error('called while off'); }, log: () => { throw new Error('logged while off'); } });
+    assert.equal((await direct(handler)).statusCode, 404, JSON.stringify(env));
+  }
+});
+
+test('the local preview with no provider: the route answers "not available", and nothing leaves the server', async () => {
+  const lines = [];
+  const handler = createAssistantHandler({ env: { ASSISTANT_PREVIEW: '1' }, dist: previewDist, fetch: () => { throw new Error('must not be called'); }, log: (l) => lines.push(l) });
+  const server = createServer(createHandler({ dist: previewDist, api: { '/api/assistant': handler }, log: () => {} }));
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  try {
+    for (const [lang, message] of [['en', 'How does a cash sale work?'], ['es', '¿Cobran comisión?']]) {
+      const res = await fetch(`http://127.0.0.1:${server.address().port}/api/assistant`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message, lang }) });
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.deepEqual(body.parts.map((p) => p.text), [note('x-unavailable', lang)]);
+      assert.equal(body.handoff, true);
+      assert.equal(body.turn, undefined);
+    }
+    assert.deepEqual(lines.map((l) => l.replace(/\d+ms$/, 'Nms')), ['[assistant] unavailable local Nms', '[assistant] unavailable local Nms']);
+  } finally { server.close(); }
+});
+
+test('the start line says whether a model writes the replies, and if none can, why', () => {
+  const model = { ASSISTANT_API_URL: 'https://api.anthropic.com/v1/messages', ASSISTANT_API_KEY: KEY, ASSISTANT_MODEL: 'claude-haiku-5-5' };
+  assert.equal(assistantStatus({ env: { ...model, ASSISTANT_PROVIDER_NAME: PROVIDER }, dist }), '[assistant] on: the model at api.anthropic.com writes the replies, inside the guardrails, with a second opinion on each');
+  assert.equal(assistantStatus({ env: { ...model, ASSISTANT_PROVIDER_NAME: PROVIDER, ASSISTANT_JUDGE: 'off' }, dist }), '[assistant] on: the model at api.anthropic.com writes the replies, inside the guardrails (ASSISTANT_JUDGE=off: no second opinion)');
+  assert.match(assistantStatus({ env: { ASSISTANT_PROVIDER_NAME: PROVIDER }, dist }), /^\[assistant\] on, but it cannot answer: ASSISTANT_API_URL and ASSISTANT_MODEL are not set/);
+  assert.equal(assistantStatus({ env: { ...model, ASSISTANT_PROVIDER_NAME: 'Other Co' }, dist }), `[assistant] on, but it cannot answer: ASSISTANT_PROVIDER_NAME is not "${PROVIDER}", the name the privacy page was built with`);
+  assert.match(assistantStatus({ env: { ...model, ASSISTANT_API_URL: 'http://api.example.test/v1/messages', ASSISTANT_PROVIDER_NAME: PROVIDER }, dist }), /cannot answer: ASSISTANT_API_URL must use https$/);
+  assert.equal(assistantStatus({ env: { ASSISTANT_PREVIEW: '1' }, dist: previewDist }), '[assistant] not connected: no AI provider is set, so the chat window only says so. Put the settings in .env and restart: see "Plugging in a model" in docs/ASSISTANT.md');
+  assert.match(assistantStatus({ env: { ...model, ASSISTANT_PREVIEW: '1' }, dist: previewDist }), /cannot answer: the pages were built without ASSISTANT_PROVIDER_NAME/);
+  assert.match(assistantStatus({ env: { ASSISTANT_PROVIDER_NAME: PROVIDER }, dist: join(dist, 'nowhere') }), /cannot answer: the build has no assistant index/);
+  // Off, or pages without the chat and a server without a provider: nothing to say.
+  assert.equal(assistantStatus({ env: { ASSISTANT: 'off', ...model, ASSISTANT_PROVIDER_NAME: PROVIDER }, dist }), '');
+  for (const env of [{}, { ASSISTANT: 'on' }, model]) assert.equal(assistantStatus({ env, dist: join(dist, 'nowhere') }), '', JSON.stringify(env));
+  // The pages carry the chat but the server was not given the provider's name: every visitor would read "not
+  // available" and nobody would know why, so the start says it.
+  for (const env of [{}, { ASSISTANT: 'on' }, model]) {
+    assert.equal(assistantStatus({ env, dist }), `[assistant] the pages carry the chat, but it cannot answer: this server has no ASSISTANT_PROVIDER_NAME (the pages were built with "${PROVIDER}")`, JSON.stringify(env));
+  }
 });

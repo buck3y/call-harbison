@@ -574,7 +574,7 @@ export function homePage() {
   <div class="container narrow">
     <h2>Questions about selling for cash</h2>
     ${faqList(homeFaqs)}
-    <p class="faq-more">Not selling? Nathanael also works with <a href="/buyers">buyers</a> and <a href="/investors" data-cta="investor_inquiry">investors</a>, and can help you <a href="/home-value">understand your home’s value</a>.</p>${askBlock()}
+    <p class="faq-more">Not selling? Nathanael also works with <a href="/buyers">buyers</a> and <a href="/investors" data-cta="investor_inquiry">investors</a>, and can help you <a href="/home-value">understand your home’s value</a>.</p>
   </div>
 </section>
 
@@ -632,7 +632,7 @@ function detailPage({ item, path, crumbs, extra = '', form = {}, pageType = 'pag
 <section class="section cream">
   <div class="container narrow">
     <div class="section-head center"><h2>Common <em>questions</em></h2></div>
-    ${faqList(allFaqs)}${askBlock()}
+    ${faqList(allFaqs)}
   </div>
 </section>
 
@@ -1663,7 +1663,7 @@ ${hasVideos ? `<section class="section cream">
 <section class="section white" id="faq">
   <div class="container narrow">
     <div class="section-head center"><h2>${hasVideos ? 'Common <em>questions</em>' : 'Questions families <em>ask Nathanael</em>'}</h2></div>
-    ${faqList(allFaqs)}${askBlock()}
+    ${faqList(allFaqs)}
     <p class="disclaimer">General information, not legal or tax advice. For questions about authority to sell, trusts, or conservatorships, talk with an elder-law or estate attorney.</p>
     <h3>Related</h3><ul class="chip-list">${['inherited-property', 'vacant-property', 'needs-major-repairs', 'relocation'].map((slug) => situations.find((s) => s.slug === slug)).filter(Boolean).map((s) => `<li><a href="/situations/${s.slug}">${esc(s.name)}</a></li>`).join('')}<li><a href="/guides/sell-inherited-house-california">Inherited house guide</a></li></ul>
   </div>
@@ -1696,13 +1696,17 @@ export function partnerGuidePage() {
 }
 
 // ---------- Ask a question: the assistant (docs/ASSISTANT.md) ----------
-// In the pages only when the build has ASSISTANT=on. With it off every function here returns '' and /ask is not built,
-// so the pages are exactly what they were. The chat window (a launcher and its panel) is on every public page except
-// the ones kept out of search (/thank-you, the printed handout, the 404 page); /ask shows the same conversation in the
-// page; the field after each FAQ list opens the window with that question. All of it is hidden until
-// static/assistant.js starts: without JavaScript it cannot work, and a form falling back to a plain GET would put the
-// question in the address bar and in the web server's access log.
+// In the pages only when the assistant is on (site.config.mjs assistantSettings: a provider is named, or the local
+// preview). Off, every function here returns '' and /ask is not built, so the pages are exactly what they are without
+// the feature. The chat window (a launcher and its panel) is on every public page except the ones kept out of search
+// (/thank-you, the printed handout, the 404 page); /ask shows the same conversation in the page. All of it is hidden
+// until static/assistant.js starts: without JavaScript it cannot work, and a form falling back to a plain GET would put
+// the question in the address bar and in the web server's access log.
+// Offline: the local preview with no provider. The window is there so the owner can see it, and it says that no model
+// is connected: no welcome, no suggested questions, the field and the send button disabled (data-chat-offline tells
+// static/assistant.js not to send anything).
 const askOn = () => site.assistant?.on === true;
+const askOffline = () => askOn() && !site.assistant.providerName;
 const askFooterLink = () => (askOn() ? `<a href="/ask">${askCopy.footer}</a>` : '');
 
 const chatIcon = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A2.5 2.5 0 0 1 4 13.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
@@ -1713,21 +1717,26 @@ const sendIcon = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="t
 // own header says what it is) and no close button; its Clear button comes after the notice.
 function chatPanel({ inline = false } = {}) {
   const id = inline ? 'chat-page' : 'chat';
+  const offline = askOffline();
+  const off = offline ? ' disabled' : '';
   const clear = `<button class="chat-clear" type="button" data-chat-clear hidden>${chatCopy.clear}</button>`;
-  return `<section class="chat${inline ? ' chat-inline' : ''}" id="${id}" data-chat${inline ? ' data-inline' : ''} data-phone="${esc(site.phoneHref)}" data-phone-label="${esc(site.phone)}" aria-label="${chatCopy.aria}" hidden>${inline ? '' : `
+  const opening = offline
+    ? `<div class="chat-msg chat-bot chat-welcome"><p>${chatCopy.offline}</p></div>`
+    : `<div class="chat-msg chat-bot chat-welcome"><p>${chatCopy.welcome}</p></div>
+    <div class="chat-starters" data-chat-starters>${chatCopy.starters.map((q) => `<button type="button" data-chat-starter>${esc(q)}</button>`).join('')}</div>`;
+  return `<section class="chat${inline ? ' chat-inline' : ''}" id="${id}" data-chat${inline ? ' data-inline' : ''}${offline ? ' data-chat-offline' : ''} data-phone="${esc(site.phoneHref)}" data-phone-label="${esc(site.phone)}" aria-label="${chatCopy.aria}" hidden>${inline ? '' : `
   <div class="chat-head">
     <p class="chat-who"><span class="chat-name">${esc(chatCopy.name)}</span> <span class="chat-role">${chatCopy.role}</span></p>
     ${clear}
     <button class="chat-close" type="button" data-chat-close aria-label="${chatCopy.closeLabel}">${closeIcon}</button>
   </div>`}
   <div class="chat-log" role="log" aria-live="polite" data-chat-log>
-    <div class="chat-msg chat-bot chat-welcome"><p>${chatCopy.welcome}</p></div>
-    <div class="chat-starters" data-chat-starters>${chatCopy.starters.map((q) => `<button type="button" data-chat-starter>${esc(q)}</button>`).join('')}</div>
+    ${opening}
   </div>
   <form class="chat-form" data-chat-form novalidate>
     <label class="sr-only" for="${id}-input">${chatCopy.field}</label>
-    <input id="${id}-input" name="message" type="text" maxlength="600" autocomplete="off" enterkeyhint="send" placeholder="${chatCopy.placeholder}">
-    <button class="chat-send" type="submit"><span class="sr-only">${chatCopy.send}</span>${sendIcon}</button>
+    <input id="${id}-input" name="message" type="text" maxlength="600" autocomplete="off" enterkeyhint="send" placeholder="${chatCopy.placeholder}"${off}>
+    <button class="chat-send" type="submit"${off}><span class="sr-only">${chatCopy.send}</span>${sendIcon}</button>
   </form>
   <p class="chat-notice">${chatCopy.notice}</p>${inline ? `
   ${clear}` : ''}
@@ -1739,19 +1748,6 @@ function askChat(opts) {
   if (!askOn() || opts.noindex) return '';
   const floating = opts.path === '/ask' ? '' : `\n${chatPanel()}\n<button class="chat-launcher" type="button" data-chat-open aria-controls="chat" aria-expanded="false" hidden>${chatIcon}<span>${chatCopy.launcher}</span></button>`;
   return `${floating}\n<script src="/assistant.js" defer></script>`;
-}
-
-// The field after each FAQ list: it opens the chat window with the question typed here.
-function askBlock() {
-  if (!askOn()) return '';
-  return `
-    <div class="ask" data-assistant hidden>
-      <form class="ask-form" data-ask-form novalidate>
-        <label class="ask-label" for="ask-q">${askCopy.label} <span class="muted">${askCopy.automated}</span></label>
-        <div class="ask-row"><input id="ask-q" name="q" type="text" maxlength="600" autocomplete="off" enterkeyhint="send" aria-describedby="ask-hint"><button class="btn btn-outline" type="submit">${askCopy.button}</button></div>
-        <p class="form-hint ask-hint" id="ask-hint">${askCopy.hint}</p>
-      </form>
-    </div>`;
 }
 
 export function askPage() {
@@ -1774,17 +1770,13 @@ export function askPage() {
   );
 }
 
-// The privacy page: what happens to a question, in the wording for the mode the pages were built with.
+// The privacy page: what happens to a message, when the pages name the company that receives it. The local preview
+// without a provider sends nothing anywhere, and says nothing here.
 function askPrivacyText() {
-  if (!askOn()) return '';
-  const { providerName: name, mode } = site.assistant;
-  if (!name) return `
-    <h2 class="prose-h">${askPrivacy.heading}</h2>
-    <p>${askPrivacy.local}</p>`;
-  const [lead, after] = mode === 'answers' ? [askPrivacy.sent, askPrivacy.after] : [askPrivacy.chat, askPrivacy.chatAfter];
+  if (!askOn() || !site.assistant.providerName) return '';
   return `
     <h2 class="prose-h">${askPrivacy.heading}</h2>
-    <p>${lead}</p>
-    <ul><li>${esc(name)}</li></ul>
-    <p>${after}</p>`;
+    <p>${askPrivacy.chat}</p>
+    <ul><li>${esc(site.assistant.providerName)}</li></ul>
+    <p>${askPrivacy.chatAfter}</p>`;
 }

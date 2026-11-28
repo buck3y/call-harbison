@@ -1002,15 +1002,7 @@ html.no-vt.leaving main,html.no-vt.leaving .footer{opacity:0;transition:opacity 
   .nsp-src li+li::before{content:"; "}
 }
 
-/* ---------- Ask a question (the assistant, docs/ASSISTANT.md; in the pages only when ASSISTANT=on) ---------- */
-/* The field after each FAQ list: it continues the FAQ, and opens the chat window with the question typed. */
-.ask{margin:40px 0 0;max-width:740px}
-.ask-label{display:block;margin:0 0 8px;font:600 1rem/1.4 var(--sans);color:var(--ink)}
-.ask-row{display:flex;gap:8px}
-.ask-row input{flex:1 1 auto;min-width:0;min-height:48px;padding:0 12px;border:1px solid var(--field);border-radius:var(--r);background:var(--white);color:var(--ink);font:inherit;font-size:16px}
-.ask-row input:focus{outline:none;border-color:var(--navy);box-shadow:var(--ring)}
-.ask-row .btn{flex:none}
-.ask-hint{max-width:65ch}
+/* ---------- Ask a question (the assistant, docs/ASSISTANT.md; in the pages only when the assistant is on) ---------- */
 /* The chat window. The owner asked for a familiar chat (2026-11-27), so the floating window is a panel over the page,
    as chat windows are. Everything inside it keeps the house rules: the site's colours, type, weights and radius, navy
    (not gold) buttons, and lists (the starter questions, the hand-off actions) as plain lists with the gold rule under
@@ -1063,6 +1055,9 @@ html.no-vt.leaving main,html.no-vt.leaving .footer{opacity:0;transition:opacity 
 .chat-send:hover{background:var(--navy-2)}
 .chat-send:disabled{opacity:.6;cursor:wait}
 .chat-send:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
+/* The local preview with no model connected: the field and the send button are disabled, and look it. */
+.chat-form input:disabled{background:var(--paper-2);cursor:not-allowed}
+.chat[data-chat-offline] .chat-send:disabled{cursor:not-allowed}
 .chat-notice{margin:0;padding:2px 16px 12px;background:var(--white);font-size:.8125rem;line-height:1.45;color:var(--soft)}
 .chat-inline .chat-log{overflow:visible;padding:0 0 24px;background:none}
 .chat-inline .chat-form{padding:0;border-top:0;background:none}
@@ -1081,5 +1076,5 @@ html.no-vt.leaving main,html.no-vt.leaving .footer{opacity:0;transition:opacity 
   .chat:not(.chat-inline) .chat-form{padding-bottom:calc(6px + env(safe-area-inset-bottom))}
 }
 @media (prefers-reduced-motion:reduce){.chat-typing span[aria-hidden]{animation:none;opacity:.6}}
-@media print{.ask,.chat,.chat-launcher{display:none!important}}
-/* ---------- end Ask a question (build.mjs drops this section when ASSISTANT is off) ---------- */
+@media print{.chat,.chat-launcher{display:none!important}}
+/* ---------- end Ask a question (build.mjs drops this section when the assistant is off) ---------- */

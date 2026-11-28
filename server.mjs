@@ -27,7 +27,8 @@ export { flushAnalytics };
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const MAX_BODY_BYTES = 4.5 * 1024 * 1024; // the ceiling Vercel applies to a function request
 const DEFAULT_CACHE = 'public, max-age=0, must-revalidate';
-// /api/mcp answers 404 until MCP_TOKEN is set (docs/MCP.md), /api/assistant until ASSISTANT=on (docs/ASSISTANT.md).
+// /api/mcp answers 404 until MCP_TOKEN is set (docs/MCP.md), /api/assistant unless the assistant is on
+// (a provider named; docs/ASSISTANT.md).
 const API = { '/api/leads': leadsHandler, '/api/hq': hqHandler, '/api/intake': intakeHandler, '/api/track': trackHandler, '/api/mcp': mcpHandler, '/api/assistant': assistantHandler };
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
