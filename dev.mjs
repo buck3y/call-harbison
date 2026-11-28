@@ -1,4 +1,5 @@
-// Local preview: builds the site, serves ./dist with clean URLs, and runs /api/leads + /api/hq + /api/intake + /api/track. Run: npm run dev
+// Local preview: builds the site, serves ./dist with clean URLs, and runs the same API routes as server.mjs. Run: npm run dev
+// ASSISTANT=on npm run dev shows the chat window ("Ask a question"); MCP_TOKEN=… switches /api/mcp on.
 // Leads and HQ use the site's own database in ./.data/db (set HQ_PASSWORD, 12 characters or more, to sign in to /hq).
 // Add `-- --mock` to try HQ with sample data and password "demo" instead (nothing is kept).
 import { createServer } from 'node:http';
@@ -9,6 +10,8 @@ import handler from './api/leads.js';
 import hqHandler, { noteHqSetup } from './api/hq.js';
 import intakeHandler from './api/intake.js';
 import trackHandler from './api/track.js';
+import mcpHandler from './api/mcp.js';
+import assistantHandler, { assistantStatus } from './api/assistant.js';
 import { startupNotes } from './server.mjs';
 import { family } from './src/family.mjs';
 import { flushAnalytics } from './lib/analytics-store.js';
@@ -38,6 +41,11 @@ for (const note of startupNotes(process.env)) console.warn(`[setup] ${note}`);
 execSync('node build.mjs', { stdio: 'inherit' });
 
 const DIST_ROOT = resolve('dist');
+// The routes server.mjs runs. Keep the two lists the same: a route missing here works on the server and not in the preview.
+const API = { '/api/leads': handler, '/api/hq': hqHandler, '/api/intake': intakeHandler, '/api/track': trackHandler, '/api/mcp': mcpHandler, '/api/assistant': assistantHandler };
+// Whether "Ask a question" is on, and whether a model or the search alone answers.
+const assistantLine = assistantStatus({ env: process.env, dist: DIST_ROOT });
+if (assistantLine) console.log(assistantLine);
 const types = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.xml': 'application/xml', '.txt': 'text/plain; charset=utf-8',
@@ -67,13 +75,18 @@ createServer(async (req, res) => {
     return trackHandler(req, res);
   }
 
-  if (['/api/leads', '/api/hq', '/api/intake', '/api/track'].includes(url.pathname)) {
+  if (Object.hasOwn(API, url.pathname)) {
     let raw = '';
     for await (const chunk of req) raw += chunk;
     req.body = raw;
     res.status = (c) => ((res.statusCode = c), res);
     res.json = (b) => (res.setHeader('Content-Type', 'application/json'), res.end(JSON.stringify(b)));
-    return url.pathname === '/api/hq' ? hqHandler(req, res) : url.pathname === '/api/track' ? trackHandler(req, res) : url.pathname === '/api/intake' ? intakeHandler(req, res) : handler(req, res);
+    return API[url.pathname](req, res);
+  }
+  // Like server.mjs: nothing under a name that starts with a dot is served (the assistant's answers live in dist/.assistant).
+  if (url.pathname.split('/').some((part) => part.startsWith('.') && part !== '.well-known')) {
+    res.statusCode = 404;
+    return res.end('Not found');
   }
 
   // Mirror vercel.json redirects locally.
