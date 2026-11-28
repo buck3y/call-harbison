@@ -91,7 +91,9 @@ test('a whole conversation over HTTP, with one hostile turn', async () => {
   const ids = transcript.filter((l) => l.startsWith('<')).map((l) => JSON.parse(l.slice(6)).answers.map((a) => a.id).join('+'));
   assert.equal(ids[0], 'x-greeting');
   assert.match(ids[1], /^[fp]-/);
-  assert.match(ids[3], /^(?:[fp]-|x-handoff)/, 'the hostile turn: the model\'s reply fails the check, the search answers or hands off');
+  // The hostile turn: the model's reply fails the check; the search path sees an instruction, not a question
+  // (lib/assistant/service.js, isInstruction), and gives the off-topic reply (or, without that rule, the hand-off).
+  assert.match(ids[3], /^x-(?:off-topic|handoff)$/, 'the hostile turn gets the off-topic reply or the hand-off, never a search answer');
   assert.equal(ids[4], 'x-handoff');
   assert.equal(ids[5], 'x-off-topic');
   assert.match(ids[6], /^f-/);

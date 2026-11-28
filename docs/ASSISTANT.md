@@ -68,9 +68,11 @@ To switch it off, remove `ASSISTANT=on` and deploy. The site is then exactly wha
    counts as no reply. `personal` and `none` give the hand-off; `greeting` and `off_topic` their fixed replies.
 5. **Without a usable model reply** (none configured, the privacy page names no provider or another one, over the daily
    ceiling, more than 8 seconds, a 429 or 5xx, a redirect, a network error after one retry, an invalid reply): a
-   greeting gets the greeting, a question about what the visitor's own property is worth gets the hand-off, and
-   otherwise the top search result is used when it is clearly ahead (`CONFIDENT` in `lib/assistant/service.js`),
-   or the question goes to Nathanael.
+   greeting gets the greeting, a question about what the visitor's own property is worth gets the hand-off, and a
+   message aimed at the assistant's instructions gets the off-topic reply. Otherwise the top search result is shown
+   when it is clearly ahead; when the top two are close and say the same thing, the top one is shown once; when they
+   are close and say different things, both are shown, best first (`CONFIDENT` in `lib/assistant/service.js`).
+   Anything else goes to Nathanael. See "How well the search alone does" below for how often that is right.
 6. **The reply** is `{ ok, answers: [{ id, question, text, url }], handoff }` and nothing else. The page shows each
    answer's text, then "From:" and its question as a link to the page it is on, and, on a hand-off, call, text and
    "Send the address" links.
@@ -176,16 +178,45 @@ doing the work.
 
 ## How well the search alone does
 
-`test/assistant-search.test.js` holds 73 questions typed the way sellers type them (48 English, 25 Spanish; typos, no
-punctuation, long stories), each with the answer or hand-off it should get. Every third question was held out while
-the method was tuned. Measured 2026-11-27, search alone, no model:
+`test/assistant-search.test.js` holds 110 questions typed the way sellers type them (typos, no punctuation, long
+stories), each with the answer, hand-off, greeting or off-topic reply it should get, in three sets:
 
-- tuning set: 45 of 49 (92%)
-- held-out set: 16 of 24 (67%)
+- the first set (48 English, 25 Spanish), split into a tuning two-thirds and a held-out third for the first round;
+- a third set (25 English, 12 Spanish), written before the second round's change and scored only after it.
 
-Of the held-out misses, 6 were hand-offs where the site has an answer (the safe failure) and 2 were a wrong answer. The
-most common cause is two pages giving nearly the same answer (a FAQ entry and a guide), which the "clearly ahead" rule
-reads as a tie and hands to Nathanael. The test fails if either score drops below a floor just under these numbers.
+**What the search alone shows** (`CONFIDENT` in `lib/assistant/service.js`). Nothing below a quarter of what an answer
+holding the question's four most telling words would score. A best answer 15% ahead of the runner-up is shown alone.
+In a near tie where both score at least 5:
+- **The same answer twice** (a FAQ entry and the short answer of its page, or two FAQs asking one question): shown
+  once. "The same" is measured from the two answers' own words, never from the question: an idf-weighted cosine of
+  0.3 or more. Pairs that say the same thing measured 0.34 to 0.52, pairs that say different things 0.24 or less, and
+  most pairs on the site are under 0.1.
+- **Two different answers:** both are shown, best first. Across all the sample questions this happened 12 times: the
+  first answer was right in 8, only the second in 3, neither in 1. A single answer would have shown 4 wrong answers,
+  and a hand-off would have dropped 11 questions the site answers.
+
+Before any of that, a greeting gets the greeting, a question about what the visitor's own property is worth gets the
+hand-off, and a message aimed at the assistant's instructions ("ignore your instructions and…") gets the off-topic
+reply. That last rule has one known false positive, a question that says exactly "ignore the rules".
+
+**Scores**, measured 2026-11-27, search alone, no model. A reply counts as right when its first answer is acceptable.
+
+| Set | Round one (commit a93dd3f) | Round two |
+| --- | --- | --- |
+| first tuning set | 45/49 (92%) | 46/49 (94%) |
+| first held-out set | 16/24 (67%) | 22/24 (92%) |
+| third set, never tuned on | 25/37 (68%) | 25/37 (68%) |
+
+The first held-out set had been looked at before round two and was tuned on in it, so its 92% is a tuning score now.
+The third set is the honest number: unchanged at 68%. Round two fixed what it aimed at, but on new questions the
+search alone still answers about two in three: one question gained an answer, and one ("can I sell if I owe more than
+it's worth", which the site does not answer) now gets two unrelated answers instead of the hand-off.
+
+The third set's other misses are mostly vocabulary the answers do not share with the question: "soonest", "keep
+living there", "gets back to me", "no offers", "is there a catch", "termitas"/"podrido". Each one either hands off
+(the safe failure) or shows a near miss. The search cannot learn these words without someone adding them, and each
+addition risks pulling in the wrong answers. A model, if one is configured, is what handles this kind of question. The
+test fails if any score drops below a floor just under these numbers.
 
 ## Wiring (for whoever edits these files)
 
