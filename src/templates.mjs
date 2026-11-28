@@ -224,7 +224,7 @@ function head({ title, description, path, image, noindex = false, ld, preload, a
   return `<!doctype html>
 <html lang="en-US" data-command-phase="${COMMAND_PHASE}" data-site-host="${esc(new URL(site.url).hostname)}" data-trackers="${trackers}">
 <head>
-  <script>function hbhOk(){try{var s=JSON.parse(localStorage.getItem('hbh-consent')||'null');return!!s&&s.value==='granted'&&Date.now()-s.at<31536e6}catch(e){return false}}</script>
+  <script>function hbhOk(){try{var s=JSON.parse(localStorage.getItem('hbh-consent')||'null'),n=navigator;return!!s&&s.value==='granted'&&Date.now()-s.at<31536e6&&(s.signal===true||!(n.globalPrivacyControl===true||n.doNotTrack==='1'))}catch(e){return false}}</script>
   ${ga}
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1441,9 +1441,11 @@ export function privacyPage() {
     ? `<h2 class="prose-h">Cookies and analytics choices</h2>
     <p>When you first visit, a banner asks whether to allow these analytics and marketing measurement tools:</p>
     <ul>${tools.map((t) => `<li>${t}</li>`).join('')}</ul>
-    <p>They load only if you accept. If you decline, or your browser sends a Global Privacy Control or Do Not Track signal, they stay off. Declining also stops our own website statistics from counting your visits.</p>`
+    <p>They load only if you accept. If you decline, or your browser sends a Global Privacy Control or Do Not Track signal, they stay off. Declining also stops our own website statistics from counting your visits.</p>
+    <p>When your browser sends one of those signals, a notice on your first visit confirms that it was honored.</p>`
     : `<h2 class="prose-h">Analytics choices</h2>
-    <p>When you first visit, a banner asks whether to allow our own website statistics. They count your visits until you decline; declining stops them. ${site.vercelInsights ? 'Apart from Vercel’s measurement described below, this site uses no third-party analytics or advertising tools.' : 'This site uses no third-party analytics or advertising tools.'}</p>`;
+    <p>When you first visit, a banner asks whether to allow our own website statistics. They count your visits until you decline; declining stops them. ${site.vercelInsights ? 'Apart from Vercel’s measurement described below, this site uses no third-party analytics or advertising tools.' : 'This site uses no third-party analytics or advertising tools.'}</p>
+    <p>If your browser sends a Global Privacy Control or Do Not Track signal, that counts as declining, and a notice on your first visit confirms that the signal was honored.</p>`;
   return simplePage({
     title: 'Privacy Policy',
     description: `How ${site.name} collects, uses, and protects information submitted through this website.`,

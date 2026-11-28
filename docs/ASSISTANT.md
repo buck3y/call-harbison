@@ -85,8 +85,10 @@ wording go on the privacy page, and until the pages name that provider the serve
 instead, also set `ASSISTANT_MODE=answers` (it must be the same at build and at run time, like the provider name).
 With nothing set, a deploy gives search only: nothing leaves the server.
 
-**Reading the log.** `journalctl -u call-harbison -n 30` shows one line at start: the chat-mode line above, or
-`[assistant] on: search only, the model stays off because …`. Each message then logs one line, never any text:
+**Reading the log.** `journalctl -u call-harbison -n 30` shows one line at start: the chat-mode line above;
+`[assistant] on: search only. No model is connected, so the chat answers with the website's own text …` when no
+model is set; or `[assistant] on: search only, the model stays off because …` when one is set and something stops
+it. Each message then logs one line, never any text:
 `[assistant] replied model 912ms`, `[assistant] blocked money local 412ms`, `[assistant] screened persona local 1ms`.
 `local` means the visitor got the website's own text or a fixed reply. `fallback` means the model gave nothing usable,
 and the next word says why: `fallback status-401` (the service refused the key; any status it answers appears this

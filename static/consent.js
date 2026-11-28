@@ -1,4 +1,6 @@
-// Cookie and privacy choices. Analytics and marketing measurement tools load only after the visitor accepts.
+// Cookie and privacy choices: the notice every new visitor sees. Analytics and marketing measurement tools load only
+// after the visitor accepts. A browser that sends Global Privacy Control or Do Not Track is treated as having
+// declined, and its notice says the signal was honored (one button, nothing to choose).
 // The choice is stored in this browser only (localStorage) and expires after 12 months.
 (() => {
   const KEY = 'hbh-consent';
@@ -30,18 +32,36 @@
     );
   };
 
+  // The browser's own privacy signals. Either one counts as a decline.
+  const signals = () => [
+    navigator.globalPrivacyControl === true && say('Global Privacy Control', 'Control Global de Privacidad (Global Privacy Control)'),
+    navigator.doNotTrack === '1' && say('Do Not Track', 'No rastrear (Do Not Track)'),
+  ].filter(Boolean);
+  // The stored choice: { value: 'granted' | 'denied', seen, signal } or null.
+  //   seen: true once the visitor pressed a button; false for a decline recorded for a browser signal whose notice is
+  //   still up; missing on a choice stored before that notice existed.
+  //   signal: true on an Accept given while the browser was already sending a signal (the footer's "Privacy choices"
+  //   link). Only such an Accept stands against the signal; the check in the page head (hbhOk) reads the same field.
   const read = () => {
     try {
       const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
-      if (saved && (saved.value === 'granted' || saved.value === 'denied') && Date.now() - saved.at < MAX_AGE) return saved.value;
+      if (saved && (saved.value === 'granted' || saved.value === 'denied') && Date.now() - saved.at < MAX_AGE) return { value: saved.value, seen: saved.seen, signal: saved.signal === true };
     } catch {}
     return null;
   };
-  const write = (value) => {
-    try { localStorage.setItem(KEY, JSON.stringify({ value, at: Date.now() })); } catch {}
+  const write = (value, seen = true) => {
+    try { localStorage.setItem(KEY, JSON.stringify({ value, at: Date.now(), seen, ...(value === 'granted' && signals().length ? { signal: true } : {}) })); } catch {}
   };
-  // A browser privacy signal counts as a decline and no banner is needed.
-  const privacySignal = () => navigator.globalPrivacyControl === true || navigator.doNotTrack === '1';
+  // What the signal switches off, said for this build: our own counting, and the tools the banner would ask about.
+  const signalText = (names) => {
+    const tools = trackers === undefined
+      ? say(', and we do not load analytics tools that need your consent', ' ni cargamos herramientas de análisis que requieran su consentimiento')
+      : named.length ? say(`, and we do not load ${listOf(named, 'or')}`, ` ni cargamos ${listOf(named, 'ni')}`) : '';
+    return say(
+      `Your browser sends a ${listOf(names, 'and')} signal, and this site honors it. Opt-out request honored: we do not count your visits${tools}. Details are in our `,
+      `Su navegador envía una señal de ${listOf(names, 'y')}, y este sitio la respeta. Solicitud de exclusión respetada: no contamos sus visitas${tools}. Los detalles están en nuestra `
+    );
+  };
 
   const apply = (value) => {
     if (value === 'granted') {
@@ -55,43 +75,53 @@
   const close = () => { if (banner) { banner.remove(); banner = null; } };
   const choose = (value) => { write(value); close(); apply(value); };
 
-  const open = () => {
+  // honored: the names of the browser signals that were honored (then there is nothing to choose, only to read).
+  const open = (honored = []) => {
     if (banner) return;
     banner = document.createElement('div');
     banner.className = 'consent';
     banner.setAttribute('role', 'dialog');
-    banner.setAttribute('aria-label', trackers !== undefined && !named.length ? say('Privacy choices', 'Opciones de privacidad') : say('Cookie and privacy choices', 'Opciones de cookies y privacidad'));
+    banner.setAttribute('aria-label', say('Cookie and privacy choices', 'Opciones de cookies y privacidad'));
     const title = document.createElement('p');
     title.className = 'consent-title';
-    title.textContent = say('Your privacy choices', 'Sus opciones de privacidad');
+    title.textContent = say('Cookies and your privacy', 'Cookies y su privacidad');
     const text = document.createElement('p');
     text.className = 'consent-text';
-    text.append(usageText());
+    text.append(honored.length ? signalText(honored) : usageText());
     const link = document.createElement('a');
     link.href = spanish ? '/es/privacy' : '/privacy';
     link.textContent = say('Privacy Policy', 'Política de privacidad');
     text.append(link, '.');
     const actions = document.createElement('div');
     actions.className = 'consent-actions';
-    const decline = document.createElement('button');
-    decline.type = 'button';
-    decline.className = 'btn btn-ghost-dark consent-btn';
-    decline.textContent = say('Decline', 'Rechazar');
-    decline.addEventListener('click', () => choose('denied'));
-    const accept = document.createElement('button');
-    accept.type = 'button';
-    accept.className = 'btn btn-gold consent-btn';
-    accept.textContent = say('Accept', 'Aceptar');
-    accept.addEventListener('click', () => choose('granted'));
-    actions.append(decline, accept);
+    const button = (label, onClick, extra = '') => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `btn ${extra || 'btn-ghost-dark'} consent-btn`;
+      b.textContent = label;
+      b.addEventListener('click', onClick);
+      return b;
+    };
+    if (honored.length) actions.append(button(say('OK', 'Entendido'), () => choose('denied')));
+    else actions.append(button(say('Decline', 'Rechazar'), () => choose('denied')), button(say('Accept', 'Aceptar'), () => choose('granted'), 'btn-gold'));
     banner.append(title, text, actions);
     document.body.append(banner);
   };
 
-  document.querySelectorAll('[data-consent-open]').forEach((el) => el.addEventListener('click', (event) => { event.preventDefault(); open(); }));
+  // The footer's "Privacy choices" link always offers the choice itself.
+  document.querySelectorAll('[data-consent-open]').forEach((el) => el.addEventListener('click', (event) => { event.preventDefault(); close(); open(); }));
 
   const saved = read();
-  if (saved) { apply(saved); return; }
-  if (privacySignal()) { write('denied'); return; }
+  const honored = signals();
+  if (saved) {
+    // A signal the browser started sending after an Accept wins over that Accept.
+    if (saved.value === 'granted' && honored.length && !saved.signal) { write('denied', false); open(honored); return; }
+    apply(saved.value);
+    // Declined for a browser signal, and the visitor has not yet dismissed the notice that says so (a decline stored
+    // before the notice existed counts too: with a signal on, no banner was ever shown).
+    if (saved.value === 'denied' && saved.seen !== true && honored.length) open(honored);
+    return;
+  }
+  if (honored.length) { write('denied', false); open(honored); return; }
   open();
 })();

@@ -72,7 +72,9 @@ export function assistantStatus({ env = process.env, dist = join(ROOT, 'dist') }
     const why = assistant.settings.mode === 'answers' ? '' : index.mode !== 'chat' ? ' (the pages were built for answers mode)' : ' (the build carries no compliance rules: is test/sales-accuracy.test.js there?)';
     return `[assistant] on, answers mode: the model at ${assistant.settings.host} picks among the website's answers${why}`;
   }
-  return blocked === 'no model configured' ? '[assistant] on: search only' : `[assistant] on: search only, the model stays off because ${blocked}`;
+  return blocked === 'no model configured'
+    ? '[assistant] on: search only. No model is connected, so the chat answers with the website\'s own text; to connect one, see "Plugging in a model" in docs/ASSISTANT.md'
+    : `[assistant] on: search only, the model stays off because ${blocked}`;
 }
 
 const publicSource = (e) => ({ id: e.id, question: e.kind === 'fixed' ? '' : String(e.question || ''), url: e.url });
