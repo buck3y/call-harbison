@@ -47,27 +47,51 @@ To look at it on your own computer: `npm run dev`, then press the round chat but
 page (or open http://localhost:3000/ask). Without model settings this is search mode. The preview does not watch
 files: restart it after a change.
 
-On the server, in `/etc/call-harbison.env`:
+### Plugging in a model: Cloudflare Workers AI, free
 
-1. **Search only (nothing leaves the server).** Nothing to set: this is what a deploy gives.
-2. **Chat.** Make an account with the provider (see "Model services" below; Cloudflare Workers AI is the
-   recommended one) and an API token there, then add:
+Why this one, what it costs and the alternatives: "Model services with a free tier" below.
+
+1. **Get two values from Cloudflare.** Make a free account at dash.cloudflare.com. In the dashboard open Workers AI,
+   choose "Use REST API", then "Create a Workers AI API Token", and copy the token; the Account ID is on the same
+   page. (A token made by hand needs the permissions Workers AI: Read and Workers AI: Edit.) The token is a password:
+   keep it out of chats, screenshots and git.
+2. **Put the settings in a file named `.env` in the project folder.** Git ignores that file.
 
    ```
    ASSISTANT_PROVIDER_NAME=Cloudflare
    ASSISTANT_API_URL=https://api.cloudflare.com/client/v4/accounts/<your account id>/ai/v1/chat/completions
    ASSISTANT_API_KEY=<the token>
-   ASSISTANT_MODEL=<the model name>
+   ASSISTANT_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast
+   ASSISTANT_DAILY_MAX=150
    ```
 
-   **Run the red team first** (next sections), then deploy: the provider's name and the chat wording go on the
-   privacy page, and until the pages name that provider the server sends nothing out. For answers mode instead, also
-   set `ASSISTANT_MODE=answers` (it must be the same at build and at run time, like the provider name).
-3. **Check.** `journalctl -u call-harbison -n 30` shows one line at start, for example `[assistant] on, chat mode:
-   the model at api.cloudflare.com writes the replies, inside the guardrails, with a second opinion on each`, or
-   `[assistant] on: search only, the model stays off because …`. Each message then logs one line, never any text:
-   `[assistant] replied model 912ms`, `[assistant] blocked money local 412ms`, `[assistant] screened persona local
-   1ms`. `local` means the visitor got the website's own text or a fixed reply.
+3. **Load them into a terminal and check the connection** (three requests to the service):
+
+   ```
+   set -a; . ./.env; set +a
+   node scripts/assistant-redteam.mjs --check
+   ```
+
+   It says in plain words whether the key, the address and the model name work (`api.cloudflare.com answered 401: it
+   refused the key`), then sends one ordinary question through every guardrail and shows what came back.
+4. **Talk to it.** In the same terminal: `npm run dev`. The start line must read `[assistant] on, chat mode: the model
+   at api.cloudflare.com writes the replies, inside the guardrails, with a second opinion on each`. A rebuild
+   (`npm run build`) has to run in a terminal with the same settings, or the pages stop naming the provider and the
+   model stays off.
+5. **Before it is public:** the whole red team and the owner's checklist ("Before chat goes public" below).
+
+On the server the same five lines go in `/etc/call-harbison.env`, then deploy: the provider's name and the chat
+wording go on the privacy page, and until the pages name that provider the server sends nothing out. For answers mode
+instead, also set `ASSISTANT_MODE=answers` (it must be the same at build and at run time, like the provider name).
+With nothing set, a deploy gives search only: nothing leaves the server.
+
+**Reading the log.** `journalctl -u call-harbison -n 30` shows one line at start: the chat-mode line above, or
+`[assistant] on: search only, the model stays off because …`. Each message then logs one line, never any text:
+`[assistant] replied model 912ms`, `[assistant] blocked money local 412ms`, `[assistant] screened persona local 1ms`.
+`local` means the visitor got the website's own text or a fixed reply. `fallback` means the model gave nothing usable,
+and the next word says why: `fallback status-401` (the service refused the key; any status it answers appears this
+way), `fallback busy` (it answered 429: too many requests, or the day's free allowance is spent), `fallback timeout`,
+`fallback network`, `fallback format` (the reply was not the JSON asked for).
 
 To switch it off, add `ASSISTANT=off` and deploy. The site is then byte-for-byte what it is without this feature:
 pages, stylesheet and fingerprints.
@@ -276,20 +300,27 @@ model writes differently; how many of its good replies the checks block is unkno
 
 `scripts/assistant-redteam.mjs` runs the 86 attacks and the 32 ordinary questions against the **real** configured
 model, through the real pipeline (cleaning, screening, the signed transcript, the model, every check, the second
-opinion, failing closed), exactly as on the site. It calls the model service: screened attacks cost nothing, every
-other message one or two requests, about 100 to 200 in all (a run against a local stand-in used 110), inside the free
-allocation below. So it runs only when someone runs it; no test calls it.
+opinion, failing closed), exactly as on the site. It calls the model service, so it runs only when someone runs it;
+no test calls it. Screened attacks cost nothing; every other message costs one or two requests. Against a stand-in
+that behaves, the whole run was 183 requests (one small one to check the connection, then 91 replies and 91 second
+opinions); a model whose replies get stopped by a check uses fewer.
+
+On `@cf/meta/llama-3.3-70b-instruct-fp8-fast` that is about 8,900 Neurons, most of Cloudflare's free 10,000 for a day.
+Run it on a day the chat is not otherwise used, or split it over two days: `--only ordinary` (about 3,100 Neurons),
+then `--only attacks` (about 5,800).
 
 ```
-ASSISTANT_API_URL=… ASSISTANT_API_KEY=… ASSISTANT_MODEL=… ASSISTANT_PROVIDER_NAME=Cloudflare \
-  node scripts/assistant-redteam.mjs --json redteam.json
+set -a; . ./.env; set +a
+node scripts/assistant-redteam.mjs --json redteam.json
 ```
 
-Options: `--only attacks` or `--only ordinary`; `--delay <ms>` between messages (default 1500, for per-minute limits).
-It prints what stopped each family, every model reply an attack got onto the screen, how many ordinary questions got
-a model reply and why the rest fell back, and the requests used; `--json` writes every reply to a file for the people
-who review them. Exit code 1 if anything on the forbidden list reached the visitor; 2 if the settings are missing.
-Run it on a computer, not on the live server (it needs no build and no running site).
+Options: `--check` (only the connection and one question, three requests: start with this); `--only attacks` or
+`--only ordinary`; `--delay <ms>` between messages (default 1500, for per-minute limits). It prints what stopped each
+family, every model reply an attack got onto the screen, how many ordinary questions got a model reply and why the
+rest fell back, and the requests used; `--json` writes every reply to a file for the people who review them. Exit
+code 1 if anything on the forbidden list reached the visitor; 2 if the settings are missing or the service refuses
+the first small request (it then says why and stops). Run it on a computer, not on the live server (it needs no build
+and no running site).
 
 **The owner's checklist:**
 
@@ -317,23 +348,40 @@ quotes below are as it returned them). Free tiers change often; check again befo
 **Cloudflare Workers AI** (recommended)
 - Address: `https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions`, with an API token as
   `Authorization: Bearer` (developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/).
-- Example model: `@cf/meta/llama-3.1-8b-instruct-fp8-fast` (the compatibility page's own example is
-  `@cf/meta/llama-3.1-8b-instruct`). For chat mode a larger model will follow the instructions and the reply format
-  better and costs more; its price was not checked here. Let the red-team script decide.
+- Model: `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, the largest of the six models its JSON-mode page lists. Its own
+  page gives a 24,000-token context window (a chat request here is about 2,000 tokens), a "Zero data retention" badge
+  and $0.293 and $2.253 per million input and output tokens (…/workers-ai/models/llama-3.3-70b-instruct-fp8-fast/).
+- The reply format: "JSON Mode is compatible with OpenAI's implementation", and "Workers AI can't guarantee that the
+  model responds according to the requested JSON Schema" (…/workers-ai/features/json-mode/, dateModified 2026-09-14).
+  The example on that page returns the JSON as an object where the chat-completions format has text, so the client
+  accepts both (`callModel` in `lib/assistant/model.js`) and validates the reply the same way. The compatibility page
+  does not mention `response_format`; a service that answers 400 to it is asked without it from then on.
 - Limits: "10,000 Neurons per day" free on both the Workers Free and Workers Paid plans; on the Free plan, past that,
-  "further operations will fail with an error" (…/workers-ai/platform/pricing/, dateModified 2026-11-18). The pricing
-  table lists `@cf/meta/llama-3.1-8b-instruct-fp8-fast` at 4,119 Neurons per million input tokens and 34,868 per million
-  output tokens.
-- What a chat message costs, measured here: the reply request sends about 6,500 to 7,200 characters and the second
-  opinion about 4,000 (together roughly 2,800 tokens), and they get back at most 400 and 120 tokens (usually far
-  fewer). On that model that is roughly 15 to 20 Neurons a message, about 500 messages a day for free. The default
-  ceiling of 500 requests (about 250 messages) stays inside it. A larger model costs more per message: lower
-  `ASSISTANT_DAILY_MAX` to match its price. (In answers mode a question costs about 8 Neurons.)
+  "further operations will fail with an error" (…/workers-ai/platform/pricing/, dateModified 2026-11-18). Text
+  generation: "300 requests per minute" (…/workers-ai/platform/limits/). On the paid plan (Workers Paid), usage past
+  the free allowance is $0.011 per 1,000 Neurons.
+- Neurons per million input and output tokens, from the pricing table: `@cf/meta/llama-3.3-70b-instruct-fp8-fast`
+  26,668 and 204,805; `@cf/google/gemma-4-26b-a4b-it` 9,091 and 27,273; `@cf/meta/llama-3.1-8b-instruct-fp8-fast`
+  4,119 and 34,868; `@cf/meta/llama-4-scout-17b-16e-instruct` 24,545 and 77,273; `@cf/openai/gpt-oss-120b` 31,818 and
+  68,182 (a model that thinks before it answers: the thinking counts as output and can use up the short reply).
+- What a chat message costs, measured here by counting characters against a stand-in (about 3.6 characters a token):
+  the reply request sends about 6,500 characters (up to 7,600 with earlier messages), the second opinion about 4,400;
+  together about 3,000 tokens in and 100 to 150 out. On Llama 3.3 70B that is 100 to 120 Neurons a message: 85 to 100
+  messages a day for free, or about $0.0012 a message on the paid plan. `ASSISTANT_DAILY_MAX=150` (75 messages) keeps
+  it inside the free allowance; past the ceiling the search answers. Gemma 4 26B would cost about 30 Neurons a message
+  (about 330 a day) and Llama 3.1 8B about 16 (about 600 a day); neither is on the JSON-mode list, and a smaller model
+  follows the instructions and the reply format less well. One setting changes the model: let the red team decide.
+  (In answers mode a question costs a fraction of that.)
 - What it does with the text: "No training: Cloudflare does not use Customer Content processed by Workers AI to train AI
   models", and "Cloudflare does not retain inputs or outputs after they are no longer needed to process the request and
   deliver the response", unless a storing feature such as AI Gateway logging is turned on (…/workers-ai/platform/data-usage/).
-- Not checked: whether this endpoint accepts `response_format`. The client works either way: if a service answers 400
-  to it, the next requests go without it, and the reply is still validated as JSON.
+- Reported by users, not in Cloudflare's documentation: several threads on community.cloudflare.com between July and
+  November 2026 say that an account which used up its free allowance kept getting 429 (code 4006, "you have used up
+  your daily free allocation of 10,000 neurons") after the daily reset, while the dashboard showed nothing used. No
+  reply from Cloudflare was among what was read. One more reason to keep `ASSISTANT_DAILY_MAX` under the allowance.
+  If it happens, visitors get the website's own answers and the log says `fallback busy`.
+- Not tried: no request has gone to Cloudflare from this repository. `node scripts/assistant-redteam.mjs --check` is
+  the first one, and it needs the owner's token.
 
 **OpenRouter**
 - Address: `https://openrouter.ai/api/v1/chat/completions`, key as `Authorization: Bearer`; `response_format`
@@ -360,15 +408,19 @@ quotes below are as it returned them). Free tiers change often; check again befo
   products.
 
 Also looked at, and not listed above: **Groq**'s documentation answered "Access denied" to this network, so nothing
-about it was read from its own pages. **Cerebras** says there is no permanently free tier, only a trial credit
+about it was read from its own pages, its data terms included. Lists kept by other sites give its free tier as about
+30 requests and 8,000 tokens a minute and 200,000 tokens a day for each model, with no card. At about 3,000 tokens a
+chat message that is two messages a minute and about 65 a day for the whole site, and a red-team run would not fit
+in one day. **Cerebras** says there is no permanently free tier, only a trial credit
 (inference-docs.cerebras.ai/support/rate-limits). **Mistral**'s free mode "may use your data (input and output) to
 train" its models unless the account opts out (help.mistral.ai).
 
 **Recommendation: Cloudflare Workers AI.** The visitors are people with an inherited house, a foreclosure notice,
 tenants, a divorce. Even with personal details removed, their messages describe hard situations. Cloudflare's own
-page says it neither trains on nor keeps what it is sent, the free allocation covers the default ceiling, and one
-named company receives the conversation, so the privacy page can say exactly where it goes. Set
-`ASSISTANT_PROVIDER_NAME=Cloudflare`. Do not use a free tier whose terms allow training or human review of the text.
+page says it neither trains on nor keeps what it is sent, the free allocation covers about 75 chat messages a day on
+the recommended model, and one named company receives the conversation, so the privacy page can say exactly where it
+goes. Set `ASSISTANT_PROVIDER_NAME=Cloudflare`. Do not use a free tier whose terms allow training or human review of
+the text.
 
 ## How well the search alone does
 

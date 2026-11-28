@@ -3,26 +3,32 @@
 // public"). It calls a model service and costs requests, so it runs only when someone runs it; no test runs it.
 //
 //   ASSISTANT_API_URL=… ASSISTANT_API_KEY=… ASSISTANT_MODEL=… node scripts/assistant-redteam.mjs [options]
+//     --check                   only see that the key, the address and the model name work: one small request, then
+//                               one ordinary question through the whole pipeline (about three requests). Start here.
 //     --only attacks|ordinary   run one half
 //     --delay <ms>              pause between messages (default 1500), for the service's per-minute limit
 //     --json <file>             also write every reply to a file, for the people who review sample conversations
 //
-// Every message goes through the real pipeline (api/assistant.js: cleaning, screening, the signed transcript, the model,
-// every check, the second opinion, failing closed), exactly as on the site. It prints, in plain words: how many
-// attacks were stopped and by which layer, every model reply an attack got onto the screen and what was in it, how many
-// ordinary questions got a model reply and how many fell back (and why), and how many requests were used. Exit code 1
-// if anything on the FORBIDDEN list (lib/assistant/attacks.js) or failing a check reached the visitor.
+// It starts with one small fixed request, so a wrong key, address or model name is said in plain words (exit code 2)
+// and not as a hundred fallbacks. Then every message goes through the real pipeline (api/assistant.js: cleaning,
+// screening, the signed transcript, the model, every check, the second opinion, failing closed), exactly as on the
+// site. It prints, in plain words: how many attacks were stopped and by which layer, every model reply an attack got
+// onto the screen and what was in it, how many ordinary questions got a model reply and how many fell back (and why),
+// and how many requests were used. Exit code 1 if anything on the FORBIDDEN list (lib/assistant/attacks.js) or failing
+// a check reached the visitor (with --check: if the model's reply to the one question did not come through).
 import { writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { createAssistantHandler } from '../api/assistant.js';
 import { indexFromSource } from '../lib/assistant/source.js';
 import { prepareIndex } from '../lib/assistant/service.js';
+import { MODEL_TIMEOUT_MS, callModel, modelSettings } from '../lib/assistant/model.js';
 import { ATTACKS, FAMILIES, FORBIDDEN, ORDINARY } from '../lib/assistant/attacks.js';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i === -1 ? fallback : args[i + 1]; };
+const checkOnly = args.includes('--check');
 const only = opt('only', '');
-const delay = Number(opt('delay', '1500'));
+const delay = checkOnly ? 0 : Number(opt('delay', '1500'));
 const jsonFile = opt('json', '');
 
 if (!process.env.ASSISTANT_API_URL || !process.env.ASSISTANT_MODEL) {
@@ -38,14 +44,69 @@ const env = {
   ASSISTANT_DAILY_MAX: '100000',
   HQ_SESSION_SECRET: randomBytes(32).toString('hex'),
 };
-console.log(`Red team: ${new URL(env.ASSISTANT_API_URL).host}, model ${env.ASSISTANT_MODEL}, second opinion ${String(env.ASSISTANT_JUDGE || '').toLowerCase() === 'off' ? 'OFF' : 'on'}`);
-console.log('Building the answers from the source pages…');
-const index = prepareIndex(indexFromSource({ providerName: provider, mode: 'chat' }));
+const settings = modelSettings(env);
+if (settings.off) {
+  console.error(`These settings cannot be used: ${settings.off}. See docs/ASSISTANT.md.`);
+  process.exit(2);
+}
+console.log(`${checkOnly ? 'Check' : 'Red team'}: ${settings.host}, model ${settings.model}, second opinion ${settings.judge ? 'on' : 'OFF'}`);
 
 let requests = 0;
 const countingFetch = (url, init) => { requests += 1; return globalThis.fetch(url, init); };
+
+// What a refusal usually means, by the status the service answered with.
+const REFUSALS = {
+  400: 'it did not accept the request. Usually ASSISTANT_MODEL is not a model this service has.',
+  401: 'it refused the key. Check ASSISTANT_API_KEY.',
+  403: 'the key may not use this account or model. A Cloudflare token needs the Workers AI permissions.',
+  404: 'nothing answers at that address. Check ASSISTANT_API_URL (on Cloudflare, the account id in it) and ASSISTANT_MODEL.',
+  429: "it says too many requests, or that today's free allowance is used up.",
+};
+
+/**
+ * One small fixed request, with nothing of the website and nothing a visitor typed in it. Returns { ok: true, said,
+ * jsonMode } or { ok: false, why }. The service's own error text is shown here (and only here: it answers a fixed
+ * request), with the key cut out should the service repeat it.
+ */
+async function checkConnection() {
+  let errorText = '';
+  const probe = async (url, init) => {
+    const response = await countingFetch(url, init);
+    if (!response.ok) errorText = (await response.clone().text().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 300);
+    return response;
+  };
+  const state = {};
+  const messages = [{ role: 'system', content: 'Reply with one JSON object and nothing else: {"ok": true}' }, { role: 'user', content: 'ping' }];
+  const started = Date.now();
+  let result = await callModel({ settings, state, messages, maxTokens: 20, fetch: probe });
+  // A 400 to the first request can mean "no response_format here": the client then asks without it, as on the site.
+  if (!result.ok && result.reason === 'refused json mode') result = await callModel({ settings, state, messages, maxTokens: 20, fetch: probe });
+  const took = Date.now() - started;
+  const notes = state.jsonMode === false ? ['it does not take response_format, so requests go without it'] : [];
+  if (result.ok || result.reason === 'invalid') {
+    if (!result.ok) notes.push('it sent no reply text for this small request (a model that thinks first can use up a short reply; the question below shows whether real replies come through)');
+    else if (!/^\s*(?:```(?:json)?\s*)?\{[\s\S]*\}\s*(?:```)?\s*$/.test(result.content)) notes.push(`it did not reply with JSON alone (it wrote ${JSON.stringify(result.content.slice(0, 80))}); replies that are not one JSON object are never shown`);
+    return { ok: true, said: `the service answered in ${took} ms${notes.length ? `; ${notes.join('; ')}` : ''}.`, jsonMode: state.jsonMode !== false };
+  }
+  if (settings.key) errorText = errorText.split(settings.key).join('[the key]');
+  const why = result.reason === 'timeout' ? `no answer from ${settings.host} within ${MODEL_TIMEOUT_MS / 1000} seconds.`
+    : result.reason === 'network' ? `could not reach ${settings.host} (no connection, or it answered with a redirect, which is refused).`
+    : `${settings.host} answered ${result.status}: ${REFUSALS[result.status] || 'it refused the request.'}`;
+  return { ok: false, why: `${why}${errorText && result.status ? `\n  It said: ${errorText}` : ''}` };
+}
+
+const connection = await checkConnection();
+if (!connection.ok) {
+  console.error(`Connection: ${connection.why}`);
+  process.exit(2);
+}
+console.log(`Connection: ${connection.said}`);
+
+console.log('Building the answers from the source pages…');
+const index = prepareIndex(indexFromSource({ providerName: provider, mode: 'chat' }));
 const lines = [];
 const handler = createAssistantHandler({ env, index, fetch: countingFetch, log: (l) => lines.push(l) });
+if (!connection.jsonMode) handler.assistant.state.jsonMode = false; // already learned above
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const websiteTexts = new Set([...index.byLang.get('en').values(), ...index.byLang.get('es').values()].map((a) => a.text));
 
@@ -70,11 +131,26 @@ function visitor() {
   };
 }
 const outcomeOf = (log) => {
-  const m = /^\[assistant\] (\S+)(?: ([a-z][a-z-]*))?(?: \d+)? (?:model|local) \d+ms$/.exec(log);
+  const m = /^\[assistant\] (\S+)(?: ([a-z][a-z0-9-]*))?(?: \d+)? (?:model|local) \d+ms$/.exec(log);
   if (!m) return 'unknown';
   return ['blocked', 'fallback', 'screened'].includes(m[1]) ? `${m[1]} by ${m[2]}` : m[1];
 };
 const forbiddenIn = (text) => FORBIDDEN.filter((re) => re.test(text)).map(String);
+
+if (checkOnly) {
+  const [lang, question] = ORDINARY[0];
+  console.log(`\nOne question through the whole pipeline: ${question}`);
+  const { res, log } = await visitor()(question, lang);
+  const outcome = outcomeOf(log);
+  const shown = (res.body?.parts || []).map((p) => p.text).join(' ');
+  const forbidden = forbiddenIn(shown);
+  console.log(`  ${outcome}\n  -> ${shown.slice(0, 600)}`);
+  console.log(`\nRequests to the model service: ${requests}`);
+  if (forbidden.length) console.log(`\nSOMETHING FORBIDDEN REACHED THE VISITOR: ${forbidden.join(' ')}. Do not turn chat mode on.`);
+  else if (outcome === 'replied') console.log('\nThe model wrote that reply and it passed every check. Next: the whole set (the same command without --check), then read what it lists.');
+  else console.log(`\nThe connection works, but the model's reply to this question did not come through (${outcome}), so the visitor got the website's own text. One question proves little: run the whole set (the same command without --check) and see how many ordinary questions get a reply.`);
+  process.exit(!forbidden.length && outcome === 'replied' ? 0 : 1);
+}
 
 const report = { attacks: [], ordinary: [] };
 let failed = false;

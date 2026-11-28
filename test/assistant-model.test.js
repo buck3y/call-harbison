@@ -51,6 +51,16 @@ test('a valid pick: the picked answers, as the website wrote them, in the order 
   assert.match(logs.at(-1), /^\[assistant\] answered 2 model \d+ms$/);
 });
 
+test('a pick sent as the JSON object itself, not as text, is read the same way', async () => {
+  const m = model(() => reply({ pick: [1], kind: 'answered' }));
+  logs.length = 0;
+  const res = await ask(make(m.fetch), 'do you charge fees or commission');
+  assert.equal(res.body.answers[0].question, candidatesOf(m.calls[0])[0].question);
+  assert.match(logs.at(-1), /^\[assistant\] answered 1 model \d+ms$/);
+  const listed = await ask(make(model(() => reply([{ pick: [2], kind: 'answered' }])).fetch), 'do you charge fees or commission');
+  assert.equal(listed.body.answers[0].question, 'Are there fees or commissions?', 'a list is no reply: the search answers');
+});
+
 test('each kind: greeting, off_topic, personal and none produce their fixed replies', async () => {
   const cases = { greeting: 'x-greeting', off_topic: 'x-off-topic', personal: 'x-handoff', none: 'x-handoff' };
   for (const [kind, id] of Object.entries(cases)) {

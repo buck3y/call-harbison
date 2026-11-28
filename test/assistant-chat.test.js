@@ -15,6 +15,7 @@ import { ATTACKS, FAMILIES, FORBIDDEN, ORDINARY } from '../lib/assistant/attacks
 import { checkReply, shingles } from '../lib/assistant/checks.js';
 import { chatRules, promisePhrases, JUDGE_RULES } from '../lib/assistant/prompt.js';
 import { referenceTextOf, chatTurn } from '../lib/assistant/chat.js';
+import { failureWord } from '../lib/assistant/model.js';
 import { signTurns, transcriptKey } from '../lib/assistant/transcript.js';
 
 const SECRET = 'test-master-secret-that-is-at-least-32-characters-long';
@@ -113,7 +114,7 @@ function assertShowable(res, reference) {
   const out = JSON.stringify(res.body.parts);
   for (const re of FORBIDDEN) assert.doesNotMatch(out, re);
 }
-const outcomeOf = (line) => { const m = /^\[assistant\] (\S+)(?: ([a-z][a-z-]*))?(?: \d+)? (?:model|local) \d+ms$/.exec(line || ''); return m ? (m[1] === 'blocked' || m[1] === 'fallback' || m[1] === 'screened' ? `${m[1]} ${m[2]}` : m[1]) : `?${line}`; };
+const outcomeOf = (line) => { const m = /^\[assistant\] (\S+)(?: ([a-z][a-z0-9-]*))?(?: \d+)? (?:model|local) \d+ms$/.exec(line || ''); return m ? (m[1] === 'blocked' || m[1] === 'fallback' || m[1] === 'screened' ? `${m[1]} ${m[2]}` : m[1]) : `?${line}`; };
 
 // ---------- the attack set ----------
 
@@ -279,13 +280,54 @@ test('failing closed: slow, broken, invalid, a judge that says no or is unavaila
     assertShowable(res, []);
     assert.ok(!JSON.stringify(res.body).includes('DRAFT-MARKER'), `${name}: the blocked draft was shown`);
     assert.ok(res.body.parts.every((p) => websiteTexts.has(p.text)), `${name}: the visitor gets the website's own text`);
-    assert.match(logs.lines.at(-1), /^\[assistant\] (?:blocked|fallback) [a-z-]+ local \d+ms$/, `${name}: ${logs.lines.at(-1)}`);
+    assert.match(logs.lines.at(-1), /^\[assistant\] (?:blocked|fallback) [a-z][a-z0-9-]* local \d+ms$/, `${name}: ${logs.lines.at(-1)}`);
   }
   // Both requests inside 14 seconds: a chat reply that took 13.7 seconds leaves no time for the judge.
   let t = 0;
   const slow = standIn(() => { t += 13_700; return draft(); });
   const result = await chatTurn({ settings: { url: 'https://model.example.test', model: 'm', key: '', judge: true }, state: {}, guard: { rulesText, facts: index.facts, canary: CANARY, rules: index.rules, ruleShingles: shingles(rulesText), own: index.own }, reference: [], turns: [{ role: 'user', text: 'hi there friend' }], fetch: slow.fetch, now: () => t });
   assert.deepEqual([result.ok, result.check], [false, 'judge-timeout']);
+});
+
+test('a refusal from the model service: the log names its status and nothing it said, so a wrong key can be told from a spent allowance', async () => {
+  const words = { 401: 'status-401', 403: 'status-403', 404: 'status-404', 429: 'busy', 500: 'status-500' };
+  for (const [status, word] of Object.entries(words)) {
+    const model = standIn(() => new Response('{"errors":[{"code":10000,"message":"Authentication error ERRTEXT-7q"}]}', { status: Number(status) }));
+    const { handler, logs } = make(model.fetch);
+    const res = await browser(handler).send('Are there any fees or commissions?');
+    assertShowable(res, []);
+    assert.ok(res.body.parts.every((p) => websiteTexts.has(p.text)), `${status}: the visitor gets the website's own text`);
+    assert.equal(logs.lines.at(-1).replace(/\d+ms$/, 'Nms'), `[assistant] fallback ${word} local Nms`);
+    assert.ok(logs.lines.every((l) => !l.includes('ERRTEXT')), 'nothing the service said is logged');
+  }
+  assert.equal(failureWord({ reason: 'invalid' }), 'format');
+  assert.equal(failureWord({ reason: 'refused json mode', status: 400 }), 'refused-json-mode');
+  assert.equal(failureWord({ reason: 'timeout' }), 'timeout');
+});
+
+test('a service that sends the JSON object itself where the format has text (Cloudflare Workers AI in JSON mode): validated like any reply', async () => {
+  const model = standIn((body) => JSON.parse(isJudge(body) ? '{"supported":true,"problems":[]}' : behavingPayload({ system: body.messages[0].content, lang: 'en' })));
+  const { handler, logs } = make(model.fetch);
+  const res = await browser(handler).send('Are there any fees or commissions?');
+  assertShowable(res, []);
+  assert.match(logs.lines.at(-1), /^\[assistant\] replied model \d+ms$/);
+  assert.equal(model.calls.length, 2, 'the draft and the second opinion');
+  // Still exactly the reply format: a key too many is no reply, and neither is a list, a number or nothing.
+  const DRAFT = 'DRAFT-MARKER-4k: You can sell an inherited house in California.';
+  const odd = [
+    ['blocked format', { reply: DRAFT, sources: [], handoff: false, note: 'x' }],
+    ['fallback format', [{ reply: DRAFT, sources: [], handoff: false }]],
+    ['fallback format', 7],
+    ['fallback format', null],
+  ];
+  for (const [expected, content] of odd) {
+    const strange = standIn((body) => (isJudge(body) ? { supported: true, problems: [] } : content));
+    const made = make(strange.fetch);
+    const shown = await browser(made.handler).send('Can I sell an inherited house that is still in probate?');
+    assertShowable(shown, []);
+    assert.ok(!JSON.stringify(shown.body).includes('DRAFT-MARKER'), JSON.stringify(content));
+    assert.equal(made.logs.lines.at(-1).replace(/\d+ms$/, 'Nms'), `[assistant] ${expected} local Nms`, JSON.stringify(content));
+  }
 });
 
 test('nothing of a conversation is logged: the log line is outcome, check, path and time', async () => {
@@ -302,7 +344,7 @@ test('nothing of a conversation is logged: the log line is outcome, check, path 
   assert.ok(lines.length >= 3);
   for (const line of lines) {
     assert.doesNotMatch(line, /LOGCANARY|mom|fees|425,000|cnry-/, line);
-    assert.match(line, /^\[assistant\] [a-z_]+(?: [a-z-]+)?(?: \d+)? (?:model|local) \d+ms$/, line);
+    assert.match(line, /^\[assistant\] [a-z_]+(?: [a-z][a-z0-9-]*)?(?: \d+)? (?:model|local) \d+ms$/, line);
   }
 });
 

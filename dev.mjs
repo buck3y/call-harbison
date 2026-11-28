@@ -1,5 +1,6 @@
 // Local preview: builds the site, serves ./dist with clean URLs, and runs the same API routes as server.mjs. Run: npm run dev
-// ASSISTANT=on npm run dev shows the chat window ("Ask a question"); MCP_TOKEN=… switches /api/mcp on.
+// The chat window ("Ask a question") is on unless ASSISTANT=off, and answers by search until a model is set
+// (docs/ASSISTANT.md, "Plugging in a model"); MCP_TOKEN=… switches /api/mcp on.
 // Leads and HQ use the site's own database in ./.data/db (set HQ_PASSWORD, 12 characters or more, to sign in to /hq).
 // Add `-- --mock` to try HQ with sample data and password "demo" instead (nothing is kept).
 import { createServer } from 'node:http';
