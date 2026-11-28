@@ -22,6 +22,8 @@ node scripts/i18n.mjs extract --out todo.json                 # list missing Spa
 
 On Node 18, tests that touch `crypto.randomUUID` need `node --experimental-global-webcrypto --test …`.
 
+`dev.mjs` has its own small request handler and route list: a new API route goes in both `server.mjs` and `dev.mjs` (`test/dev-routes.test.js` compares them), or it works on the server and silently fails in the preview.
+
 The dev server does not watch files: after editing, run `npm run build` (it serves straight from `dist/`) and reload. The build writes to `dist.next/` and swaps it in at the end, so a running server keeps answering during a rebuild. `test/improvements.test.js` runs `node build.mjs` into the same `dist/`.
 
 `main` is the only long-lived branch and is what the server deploys (`deploy/deploy.sh`). Work on a short-lived branch and open a PR; CI (Node 22) runs `npm ci`, `npm test`, `npm run build` and checks that at least 35 HTML pages were built.
