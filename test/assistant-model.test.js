@@ -158,7 +158,7 @@ test('a question leaves the server only when the privacy page names where it goe
   const m = model(() => reply('{"pick":[1],"kind":"answered"}'));
   await ask(createAssistantHandler({ env: ENV, index: unnamed, fetch: m.fetch, log: () => {} }), 'do you charge fees');
   assert.equal(m.calls.length, 0, 'pages built without a provider: questions go nowhere');
-  assert.equal(assistantStatus({ env: { ASSISTANT: '' } }), '');
+  assert.equal(assistantStatus({ env: { ASSISTANT: 'off' } }), '');
   assert.ok(modelSettings({ ASSISTANT_API_URL: 'http://model.example.test/v1', ASSISTANT_MODEL: 'm' }).off, 'plain http refused');
   assert.ok(modelSettings({ ASSISTANT_API_URL: 'https://user:pw@model.example.test/v1', ASSISTANT_MODEL: 'm' }).off, 'credentials in the address refused');
   assert.ok(!modelSettings({ ASSISTANT_API_URL: 'http://127.0.0.1:8080/v1/chat/completions', ASSISTANT_MODEL: 'm' }).off, 'a model on this machine may use http');

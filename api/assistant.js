@@ -21,6 +21,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { clientIp, createRateLimiter, rateKey } from '../lib/request-ip.js';
+import { assistantSettings } from '../site.config.mjs';
 import { INDEX_DIR, INDEX_FILE } from '../lib/assistant/collect.js';
 import { createAssistant, prepareIndex } from '../lib/assistant/service.js';
 import { cleanMessage } from '../lib/assistant/clean.js';
@@ -60,9 +61,9 @@ export function indexReader(dist) {
 
 /** One line for the server log at start: is the assistant on, in which mode, and if a model stays off, why. */
 export function assistantStatus({ env = process.env, dist = join(ROOT, 'dist') } = {}) {
-  if (String(env.ASSISTANT || '').trim().toLowerCase() !== 'on') return '';
+  if (!assistantSettings(env).on) return '';
   const index = indexReader(dist)();
-  if (!index) return '[assistant] on, but the build has no answers: build with ASSISTANT=on';
+  if (!index) return '[assistant] on, but the build has no answers: it was built with ASSISTANT=off';
   const assistant = createAssistant({ env });
   const blocked = assistant.modelBlocked(index);
   const mode = assistant.modeFor(index);
@@ -94,7 +95,7 @@ export function createAssistantHandler({ env = process.env, dist = join(ROOT, 'd
     const started = now();
     const line = (outcome, path, { count = 0, check = '' } = {}) => log(`[assistant] ${outcome}${check ? ` ${check}` : ''}${count ? ` ${count}` : ''} ${path} ${Math.max(0, now() - started)}ms`);
     res.setHeader('Cache-Control', 'no-store');
-    if (String(env.ASSISTANT || '').trim().toLowerCase() !== 'on') return res.status(404).json(EMPTY);
+    if (!assistantSettings(env).on) return res.status(404).json(EMPTY);
     if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return res.status(405).json(EMPTY); }
     const headers = req.headers || {};
     if (fromAnotherSite(headers)) return res.status(403).json(EMPTY);

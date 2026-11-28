@@ -1,6 +1,8 @@
 # "Ask a question": the chat assistant for visitors
 
-Written 2026-11-27 (third round). Off unless the build and the server both have `ASSISTANT=on`.
+Written 2026-11-27 (third round). On by default: the round chat button shows in the bottom-right corner of every
+public page with no setting at all, and with no model configured it answers from the website's own text.
+`ASSISTANT=off` (at build and at run time) removes it.
 
 ## What it is
 
@@ -39,14 +41,15 @@ Read this before anything else in this document.
   information, not an offer or advice; the limits keep the cost bounded; and every reply about a specific property
   points to Nathanael. A broker or attorney should still read sample conversations before chat is public.
 
-## Switch it on
+## Using it, and giving it a model
 
-To look at it on your own computer: `ASSISTANT=on npm run dev`, then open http://localhost:3000/ask, or press "Ask a
-question" on any page. Without model settings this is search mode.
+To look at it on your own computer: `npm run dev`, then press the round chat button in the bottom-right corner of any
+page (or open http://localhost:3000/ask). Without model settings this is search mode. The preview does not watch
+files: restart it after a change.
 
 On the server, in `/etc/call-harbison.env`:
 
-1. **Search only (nothing leaves the server).** Add `ASSISTANT=on` and deploy (`sudo call-harbison-deploy`).
+1. **Search only (nothing leaves the server).** Nothing to set: this is what a deploy gives.
 2. **Chat.** Make an account with the provider (see "Model services" below; Cloudflare Workers AI is the
    recommended one) and an API token there, then add:
 
@@ -66,14 +69,14 @@ On the server, in `/etc/call-harbison.env`:
    `[assistant] replied model 912ms`, `[assistant] blocked money local 412ms`, `[assistant] screened persona local
    1ms`. `local` means the visitor got the website's own text or a fixed reply.
 
-To switch it off, remove `ASSISTANT=on` and deploy. The site is then byte-for-byte what it was without this feature:
+To switch it off, add `ASSISTANT=off` and deploy. The site is then byte-for-byte what it is without this feature:
 pages, stylesheet and fingerprints.
 
 ## Settings
 
 | Setting | Where | What it does |
 | --- | --- | --- |
-| `ASSISTANT=on` | build and server | Shows the assistant at all: the chat window and its script on every public page except `/thank-you`, the printed handout and the 404 page; `/ask`; the field after each FAQ list; the footer link; the privacy paragraph. Anything else: the site is exactly as without this feature. |
+| `ASSISTANT` (on unless `off`) | build and server | Shows the assistant at all: the chat window and its script on every public page except `/thank-you`, the printed handout and the 404 page; `/ask`; the field after each FAQ list; the footer link; the privacy paragraph. Anything else: the site is exactly as without this feature. |
 | `ASSISTANT_PROVIDER_NAME` | build and server | The company the privacy page names as receiving the conversation (for example `Cloudflare`). Empty: search mode, and the privacy page says nothing leaves the server. Must be the same at build and run time, or the model stays off. A name not listed in `src/i18n/es/assistant.json` needs an entry there (`"Name": "Name"`). |
 | `ASSISTANT_MODE` | build and server | `answers`: the model only picks among the website's answers. Anything else, or empty: chat. The server never runs a mode beyond what the pages were built and worded for: pages built for answers mode never get chat. |
 | `ASSISTANT_API_URL` | server only | The chat-completions address. https only (plain http only to this machine), no user name or password in it. |

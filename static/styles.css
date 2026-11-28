@@ -1015,8 +1015,12 @@ html.no-vt.leaving main,html.no-vt.leaving .footer{opacity:0;transition:opacity 
    as chat windows are. Everything inside it keeps the house rules: the site's colours, type, weights and radius, navy
    (not gold) buttons, and lists (the starter questions, the hand-off actions) as plain lists with the gold rule under
    each entry, never pills. On /ask the conversation sits in the page itself, with no box around it. */
-.chat-launcher{position:fixed;right:24px;bottom:24px;z-index:1050;display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 20px 0 16px;border:1px solid rgba(255,255,255,.32);border-radius:var(--r);background:var(--navy);color:#fff;font:600 .9375rem/1 var(--sans);box-shadow:var(--lift);cursor:pointer}
-.chat-launcher:hover{background:var(--navy-2);border-color:rgba(255,255,255,.6)}
+/* The launcher is the familiar round chat bubble in the corner (the owner asked for one). Its words stay in the
+   markup for screen readers and are not shown. */
+.chat-launcher{position:fixed;right:24px;bottom:24px;z-index:1050;display:inline-flex;align-items:center;justify-content:center;width:60px;height:60px;padding:0;border:1px solid rgba(255,255,255,.32);border-radius:50%;background:var(--navy);color:#fff;box-shadow:var(--lift);cursor:pointer}
+.chat-launcher svg{width:28px;height:28px}
+.chat-launcher span{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.chat-launcher:hover{background:var(--navy-2);border-color:rgba(255,255,255,.6);transform:translateY(-2px)}
 .chat-launcher:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 .chat-launcher[hidden],body.chat-open .chat-launcher,body.flow-open .chat-launcher,body:has(.nav.open) .chat-launcher{display:none}
 .chat{position:fixed;right:24px;bottom:24px;z-index:1060;display:flex;flex-direction:column;width:min(400px,100vw - 48px);height:min(640px,100vh - var(--header-h) - 48px);background:var(--white);color:var(--text);border:1px solid var(--line);border-radius:16px;box-shadow:var(--lift);overflow:hidden}

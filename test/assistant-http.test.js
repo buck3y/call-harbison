@@ -186,7 +186,7 @@ test('per address: 6 a minute, then 429 with a fixed sentence and the phone numb
 });
 
 test('switched off: the route answers 404 and does nothing', async () => {
-  const handler = createAssistantHandler({ env: {}, dist, log: () => { throw new Error('logged while off'); } });
+  const handler = createAssistantHandler({ env: { ASSISTANT: 'off' }, dist, log: () => { throw new Error('logged while off'); } });
   const res = { headers: {} };
   res.setHeader = () => {};
   res.status = (c) => { res.statusCode = c; return res; };

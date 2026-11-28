@@ -1,6 +1,6 @@
 // "Ask a question" in the pages (the chat window, the field after each FAQ list, /ask, the privacy paragraph). site.config.mjs reads the environment at import, so each build is rendered in its
 // own process (as test/privacy-wording.test.js does), into a temporary file.
-//   off (the default): no trace at all: no block, no /ask, no script, no footer link, no privacy paragraph
+//   off (ASSISTANT=off; it is on by default): no trace at all: no block, no /ask, no script, no footer link, no privacy paragraph
 //   on: every text has Spanish; the copy, search and branding rules hold for the new page and block; no inline event
 //   handler; the privacy paragraph in both wordings; the block only where it belongs; the build helper's output.
 import { test } from 'node:test';
@@ -33,8 +33,9 @@ function render(name, env) {
   ].join('\n')], { cwd: repo, env: { ...process.env, ...CLEAN, ...env }, stdio: 'pipe' });
   return JSON.parse(readFileSync(out, 'utf8'));
 }
-const off = render('off', {});
-const local = render('local', { ASSISTANT: 'on' });
+const off = render('off', { ASSISTANT: 'off' });
+// No setting at all: the chat is on by default (the owner asked for it on the site), answering from the site's own text.
+const local = render('local', {});
 const sent = render('sent', { ASSISTANT: 'on', ASSISTANT_PROVIDER_NAME: 'Cloudflare' });
 const answers = render('answers', { ASSISTANT: 'on', ASSISTANT_PROVIDER_NAME: 'Cloudflare', ASSISTANT_MODE: 'answers' });
 process.on('exit', () => rmSync(work, { recursive: true, force: true }));
@@ -43,15 +44,18 @@ const MARKERS = [/data-assistant/, /data-chat/, /assistant\.js/, /href="\/(?:es\
 const FAQ_PAGES = (pages) => Object.keys(pages).filter((f) => /<details class="faq"/.test(pages[f]));
 const NOINDEX = (html) => /<meta name="robots" content="noindex/.test(html);
 
-test('off (the default): not a trace of the assistant in any page, and /ask is not built', () => {
+test('ASSISTANT=off: not a trace of the assistant in any page, and /ask is not built; with no setting it is on', () => {
   assert.ok(Object.keys(off.pages).length > 100);
   for (const [file, html] of Object.entries(off.pages)) for (const re of MARKERS) assert.doesNotMatch(html, re, file);
   assert.ok(!('ask.html' in off.pages) && !('es/ask.html' in off.pages));
   // The build helper removes the copied static/assistant.js and writes no index.
   const out = mkdtempSync(join(work, 'build-off-'));
   cpSync(join(repo, 'static/assistant.js'), join(out, 'assistant.js'));
-  finishAssistantBuild({ out, pages: Object.entries(off.pages), env: {} });
+  finishAssistantBuild({ out, pages: Object.entries(off.pages), env: { ASSISTANT: 'off' } });
   assert.deepEqual(readdirSync(out), []);
+  // On by default: the build with no setting has the chat launcher on the home page and the /ask page.
+  assert.ok('ask.html' in local.pages && 'es/ask.html' in local.pages);
+  assert.match(local.pages['index.html'], /class="chat-launcher"/);
 });
 
 test('off: the stylesheet the build fingerprints is the one without the assistant\'s section; on, it is whole', () => {
@@ -61,9 +65,10 @@ test('off: the stylesheet the build fingerprints is the one without the assistan
   const end = css.indexOf('*/', css.indexOf(endMark)) + 2;
   assert.ok(start > 0 && end > start, 'both marker comments are in static/styles.css');
   const without = css.slice(0, start).replace(/\n+$/, '') + css.slice(end);
-  assert.equal(assistantStyles(css, {}), without);
-  assert.doesNotMatch(assistantStyles(css, {}), /\.ask\b|\.ask-|\.chat/);
+  assert.equal(assistantStyles(css, { ASSISTANT: 'off' }), without);
+  assert.doesNotMatch(assistantStyles(css, { ASSISTANT: 'off' }), /\.ask\b|\.ask-|\.chat/);
   assert.equal(assistantStyles(css, { ASSISTANT: 'on' }), css);
+  assert.equal(assistantStyles(css, {}), css, 'on by default');
   assert.doesNotMatch(css.slice(end), /\.ask|\.chat/, 'every assistant rule is inside the marked section');
 });
 

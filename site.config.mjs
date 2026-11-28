@@ -43,8 +43,10 @@ export function vercelInsightsOn(env = process.env) {
   const value = String(env.VERCEL_INSIGHTS || '').trim();
   return value ? value !== 'off' : Boolean(env.VERCEL);
 }
-// "Ask a question" (docs/ASSISTANT.md). ASSISTANT=on puts it in the pages; anything else leaves the site exactly as
-// it was. ASSISTANT_PROVIDER_NAME is the company the privacy page names as the one that receives questions; empty
+// "Ask a question", the chat window (docs/ASSISTANT.md). It is on unless ASSISTANT=off: the owner asked for a chat
+// bot on the site (2026-11-27), so it shows without any setting, and with no model configured it answers from the
+// website's own text. ASSISTANT=off leaves the site exactly as it is without the feature.
+// ASSISTANT_PROVIDER_NAME is the company the privacy page names as the one that receives questions; empty
 // means the privacy page says questions go nowhere, and the server then never sends one. The model's address, key and
 // name are server settings (api/assistant.js) and never reach a page.
 // ASSISTANT_MODE (build and server): "chat" (the default) lets the model write the replies inside the guardrails;
@@ -53,7 +55,7 @@ export function vercelInsightsOn(env = process.env) {
 export function assistantSettings(env = process.env) {
   const name = String(env.ASSISTANT_PROVIDER_NAME || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
   const mode = String(env.ASSISTANT_MODE || '').trim().toLowerCase() === 'answers' ? 'answers' : 'chat';
-  return { on: String(env.ASSISTANT || '').trim().toLowerCase() === 'on', providerName: name, mode };
+  return { on: !['off', '0', 'false', 'no'].includes(String(env.ASSISTANT || '').trim().toLowerCase()), providerName: name, mode };
 }
 const trackers = trackerIds();
 
