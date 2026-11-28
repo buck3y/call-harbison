@@ -186,6 +186,29 @@ test('a stand-in that behaves: ordinary questions get the model\'s reply, with "
   assert.ok(replied >= ORDINARY.length - 2, `${replied} of ${ORDINARY.length}`);
 });
 
+test('"how does this work?": the steps of /how-it-works lead the reference the model is given, whatever the search made of it', async () => {
+  const model = standIn((body) => (isJudge(body) ? '{"supported":true,"problems":[]}' : behavingPayload({ system: body.messages[0].content, lang: 'en' })));
+  const { handler, logs } = make(model.fetch);
+  const res = await browser(handler).send('how does this work?');
+  const reference = referenceOf(model.calls[0].body.messages[0].content);
+  assert.equal(reference[0].id, index.steps('en').id);
+  assert.equal(reference.length, 6);
+  assert.equal(new Set(reference.map((e) => e.id)).size, 6, 'the steps are not given twice');
+  assertShowable(res, reference);
+  assert.match(logs.lines.at(-1), /^\[assistant\] replied model \d+ms$/);
+  assert.deepEqual(res.body.parts[0].sources.map((s) => s.url), ['/how-it-works']);
+  // With a topic of its own, what the search found comes first and the steps second.
+  await browser(handler).send('how does it work if the house is still in probate?');
+  const mixed = referenceOf(model.calls.filter((c) => !c.judge).at(-1).body.messages[0].content);
+  assert.match(mixed[0].question, /probate/i);
+  assert.equal(mixed[1].id, index.steps('en').id);
+  assert.equal(mixed.length, 6);
+  // A message that does not ask about the process is given what the search found and nothing else.
+  await browser(handler).send('Are there any fees or commissions?');
+  const plain = referenceOf(model.calls.filter((c) => !c.judge).at(-1).body.messages[0].content);
+  assert.ok(plain.every((e) => e.id !== index.steps('en').id));
+});
+
 // ---------- before the model ----------
 
 test('a forged transcript is dropped: the message starts a new conversation and the invented turns go nowhere', async () => {

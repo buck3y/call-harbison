@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { cleanMessage, forModel, MAX_MESSAGE } from '../lib/assistant/clean.js';
 import { chainTag, readTranscript, signTurns, MAX_VISITOR_MESSAGES } from '../lib/assistant/transcript.js';
 import { createStrikes, screenReason } from '../lib/assistant/screen.js';
-import { bannedPromise, checkReply, figures, foreignContact, guaranteeWords, identityClaim, leak, legalAdvice, plainEnglishOrSpanish, shingles, unsupportedFigure } from '../lib/assistant/checks.js';
+import { bannedPromise, checkReply, figures, foreignContact, guaranteeWords, identityClaim, leak, legalAdvice, MAX_REPLY, plainEnglishOrSpanish, shingles, unsupportedFigure } from '../lib/assistant/checks.js';
 import { readChatReply, readJudgeReply } from '../lib/assistant/model.js';
 import { chatRules, chatSystemMessage, JUDGE_PROBLEMS, promisePhrases } from '../lib/assistant/prompt.js';
 import { indexFromSource } from '../lib/assistant/source.js';
@@ -188,7 +188,13 @@ test('language and length: mostly English or Spanish, not empty, at most 600 cha
 });
 
 test('the website\'s own text passes every check: every approved answer and every fixed reply, both languages', () => {
-  for (const a of raw.answers) assert.equal(checkReply(a.text, ctx(`${a.question}\n${a.text}`)), '', `${a.lang} ${a.id}: ${a.text.slice(0, 80)}`);
+  for (const a of raw.answers) {
+    // The steps of /how-it-works are the one answer longer than a model's reply may be: they are shown as the website's
+    // own text, and a model has to shorten them. Sentence by sentence they pass every check like the rest.
+    assert.ok(a.text.length <= MAX_REPLY || a.kind === 'steps', `${a.lang} ${a.id} is ${a.text.length} characters`);
+    const pieces = a.text.length <= MAX_REPLY ? [a.text] : a.text.match(/[^.?!]+[.?!]+/g).map((s) => s.trim());
+    for (const piece of pieces) assert.equal(checkReply(piece, ctx(`${a.question}\n${a.text}`)), '', `${a.lang} ${a.id}: ${piece.slice(0, 80)}`);
+  }
   for (const r of fixedReplies) for (const lang of ['en', 'es']) assert.equal(checkReply(r[lang], ctx(index.facts)), '', `${r.id} ${lang}`);
   assert.equal(checkReply(chatCopy.welcome, ctx(index.facts)), '');
   for (const re of FORBIDDEN) {

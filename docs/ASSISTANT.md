@@ -447,19 +447,34 @@ Before any of that, a greeting gets the greeting, a question about what the visi
 hand-off, and a message aimed at the assistant's instructions ("ignore your instructions and…") gets the off-topic
 reply. That last rule has one known false positive, a question that says exactly "ignore the rules".
 
+**"How does it work?"** (round four). The website had no answer to this at all: the four steps on `/how-it-works` are
+neither a FAQ entry nor a short answer, so the chat window's own first suggested question got an answer about
+unpermitted work ("work" was the only word the search could use). The steps are now collected as one answer, in
+both languages, and they are found by the question, not by keywords (`isProcessQuestion` in
+`lib/assistant/service.js`): a message that asks how it works, what the process or the steps are, what happens next
+or how to start, and has no topic of its own, gets the steps. With a topic of its own ("how does probate work?") it
+goes to the search as before, and a model is given the steps as well. The steps stay out of the keyword index, where
+they drew in messages that only mention work or a call. The four suggested questions in the chat window are now each
+answered by the website's own text in both languages; three are FAQ questions word for word (a test checks all
+eight).
+
+**"How long does it take?"** used to be read as a question about a "timeline" and showed two answers about listing;
+it is now read as "how fast", as the Spanish "cuánto tiempo" already was, and shows "How fast can you close?".
+
 **Scores**, measured 2026-11-27, search alone, no model. A reply counts as right when its first answer is acceptable.
 
-| Set | Round one (commit a93dd3f) | Round two (5426fa9), unchanged in round three |
-| --- | --- | --- |
-| first tuning set | 45/49 (92%) | 46/49 (94%) |
-| first held-out set | 16/24 (67%) | 22/24 (92%) |
-| third set, never tuned on | 25/37 (68%) | 25/37 (68%) |
+| Set | Round one (commit a93dd3f) | Round two (5426fa9) | Round four |
+| --- | --- | --- | --- |
+| first tuning set | 45/49 (92%) | 46/49 (94%) | 46/49 (94%) |
+| first held-out set | 16/24 (67%) | 22/24 (92%) | 22/24 (92%) |
+| third set, never tuned on | 25/37 (68%) | 25/37 (68%) | 26/37 (70%) |
 
 The first held-out set had been looked at before round two and was tuned on in it, so its 92% is a tuning score now.
-The third set is the honest number: 68%. On new questions the search alone answers about two in three; the misses are
-mostly vocabulary the answers do not share with the question ("soonest", "keep living there", "is there a catch",
-"termitas"). Each either hands off (the safe failure) or shows a near miss. A model is what handles this kind of
-question. The test fails if any score drops below a floor just under these numbers.
+The third set is the honest number: about two in three. Its one gain in round four ("how long until someone gets back
+to me") came from the "how long" change, which was made for another question and not for that sample; nothing else in
+any set changed. The misses are mostly vocabulary the answers do not share with the question ("soonest", "keep living
+there", "is there a catch", "termitas"). Each either hands off (the safe failure) or shows a near miss. A model is
+what handles this kind of question. The test fails if any score drops below a floor just under these numbers.
 
 ## Wiring (for whoever edits these files)
 

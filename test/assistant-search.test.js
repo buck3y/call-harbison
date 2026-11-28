@@ -11,8 +11,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { indexFromSource } from '../lib/assistant/source.js';
-import { createAssistant, prepareIndex } from '../lib/assistant/service.js';
+import { createAssistant, isProcessQuestion, prepareIndex } from '../lib/assistant/service.js';
 import { search } from '../lib/assistant/search.js';
+import { processSteps } from '../src/content-playbook.mjs';
+import { chatCopy } from '../src/content-assistant.mjs';
+import { loadDictionary } from '../src/i18n/translate.mjs';
 
 const EN = [
   ['do you charge any fees or commision', 'faq:Are there fees or commissions?'],
@@ -147,9 +150,9 @@ const REPORTED = [
 ];
 
 // Floors: a little under what was measured on 2026-11-27 with the method in lib/assistant/service.js (docs/ASSISTANT.md,
-// "How well the search alone does"): first tuning set 46/49, first held-out set 22/24, third set 25/37. One more miss
-// in any set is allowed; two fail the test.
-const FLOOR = { tuning: 0.91, heldOut: 0.87, fresh: 0.64 };
+// "How well the search alone does"): first tuning set 46/49, first held-out set 22/24, third set 26/37 (25/37 until
+// "how long" was read as "how fast"). One more miss in any set is allowed; two fail the test.
+const FLOOR = { tuning: 0.91, heldOut: 0.87, fresh: 0.67 };
 
 const raw = indexFromSource();
 const index = prepareIndex(raw);
@@ -235,4 +238,63 @@ test('the search-only path answers the third set (never used for tuning)', { ski
   console.log(summary('fresh', result));
   for (const m of result.misses) console.log(`#   miss: ${m}`);
   assert.ok(result.score >= FLOOR.fresh, `third-set score ${result.score.toFixed(2)} is under the floor ${FLOOR.fresh}:\n${result.misses.join('\n')}`);
+});
+
+// ---------- "how does it work?", and the chat window's own suggested questions ----------
+// Not part of the scored sets above: these were written with the change that made them pass.
+
+test('a question about the process in general gets the steps of /how-it-works; one with a topic of its own goes to the search', async () => {
+  const steps = { en: index.steps('en'), es: index.steps('es') };
+  assert.ok(steps.en && steps.es, 'the steps were collected in both languages');
+  assert.equal(steps.en.id, steps.es.id);
+  assert.deepEqual([steps.en.url, steps.es.url], ['/how-it-works', '/es/how-it-works']);
+  // The website's own words: each step's heading, a full stop, then its sentence.
+  assert.equal(steps.en.text, processSteps.map(([heading, text]) => `${heading}. ${text}`).join(' '));
+  assert.equal(raw.answers.filter((a) => a.kind === 'steps').length, 2, 'one page only: the family page keeps its own steps to itself');
+  // They are found by the question, never by the keyword search, where they drew in messages that mention work or a call.
+  for (const q of ['how does it work', 'I work nights, can you call me after 6', 'tell us the address']) assert.ok(search(index.search, 'en', q).every((r) => r.entry.kind !== 'steps'), q);
+  const general = {
+    en: ['how does it work', 'How does this work?', 'How does a cash sale work?', 'How does selling my house to you work?', 'what is the process', 'what are the steps to sell my house', 'what happens next', 'what happens after I send my address', 'how do i get started'],
+    es: ['¿Cómo funciona?', 'como funciona esto', '¿Cómo funciona una venta en efectivo?', '¿Cómo es el proceso?', 'cuales son los pasos', '¿Qué sigue?', 'como empiezo'],
+  };
+  for (const [lang, questions] of Object.entries(general)) {
+    for (const q of questions) {
+      assert.ok(isProcessQuestion(q, lang), `${lang}: ${q}`);
+      assert.deepEqual(await outcome(q, lang), [steps[lang].id], `${lang}: ${q}`);
+    }
+  }
+  const withATopic = {
+    en: ['how does probate work', 'does unpermitted work stop a sale', 'my house needs work', 'what are the steps for a house with tenants', 'how long does the process take', 'what happens to back property taxes when I sell', 'I work nights, can you call me after 6'],
+    es: ['como funciona la sucesion testamentaria', 'cuanto tiempo tarda el proceso', 'que pasa con los impuestos atrasados'],
+  };
+  for (const [lang, questions] of Object.entries(withATopic)) {
+    for (const q of questions) {
+      assert.ok(!isProcessQuestion(q, lang), `${lang}: ${q}`);
+      assert.notEqual((await outcome(q, lang))[0], steps[lang].id, `${lang}: ${q}`);
+    }
+  }
+});
+
+test('"how long does it take" is read as "how fast": the answer about closing, not one that mentions a timeline', async () => {
+  const fast = resolve('faq:How fast can you close?');
+  for (const q of ['how long does it take', 'how long does it take to close', 'how long does the process take']) assert.equal((await outcome(q, 'en'))[0], fast, q);
+});
+
+test('the chat window\'s own suggested questions are each answered by the website\'s text, with no model, in both languages', async () => {
+  const { dict } = loadDictionary();
+  const acceptable = [
+    [index.steps('en').id],
+    ['faq:Do I have to make any repairs or clean the house?', 'faq:Do I have to empty the house before you will look at it?'].map(resolve),
+    ['faq:How fast can you close?', 'faq:How quickly can you close?'].map(resolve),
+    ['faq:Are there fees or commissions?'].map(resolve),
+  ];
+  assert.equal(chatCopy.starters.length, acceptable.length);
+  for (const [i, starter] of chatCopy.starters.entries()) {
+    const spanish = dict.get(starter);
+    assert.ok(spanish, `no Spanish for the suggested question "${starter}"`);
+    for (const [lang, q] of [['en', starter], ['es', spanish]]) {
+      const shown = await outcome(q, lang);
+      assert.ok(acceptable[i].includes(shown[0]), `${lang} "${q}" shows ${shown.join(', ')}`);
+    }
+  }
 });

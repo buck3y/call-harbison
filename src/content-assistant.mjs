@@ -34,7 +34,9 @@ export const chatCopy = {
   send: 'Send',
   notice: 'An automated assistant: general information from this website, not an offer or advice. Please don’t type personal details.',
   welcome: 'Ask about selling a house or land in Kern County, in your own words. I’m an automated assistant, not Nathanael, and I answer from this website.',
-  starters: ['How does a cash sale work?', 'Do I have to make repairs first?', 'Can I sell an inherited house?', 'Are there fees or commissions?'],
+  // Each is answered by the website's own text without a model, in both languages (test/assistant-search.test.js):
+  // the first by the steps of /how-it-works, the others are FAQ questions word for word.
+  starters: ['How does a cash sale work?', 'Do I have to make any repairs or clean the house?', 'How fast can you close?', 'Are there fees or commissions?'],
 };
 
 // The privacy page, in the wording for the mode the pages were built with (site.config.mjs assistantSettings):
@@ -54,6 +56,10 @@ export const askPrivacy = {
   chat: 'When you chat with the automated “Ask a question” assistant, its replies are written by a language model that this company runs, using answers published on this website:',
   chatAfter: `With each message, this website’s server sends that company the conversation so far (up to your last six messages and the assistant’s replies to them), after ${removed} Every reply is checked on this server before it is shown, and a reply that fails a check is replaced with this website’s own text. This website does not store or log your messages; that company’s own terms say what it does with the text it receives. ${askLimits}`,
 };
+
+// The four steps on this page are one answer, read from the finished page in both languages
+// (lib/assistant/collect.js): what the assistant says to "how does it work?" (lib/assistant/service.js).
+export const stepsPage = '/how-it-works';
 
 // Fixed replies. `topic` is what the search and the model see for a reply that can be a candidate (search: true);
 // it is never shown. `handoff` adds the ways to reach Nathanael under the reply. `url` is a path on this site.
