@@ -20,7 +20,7 @@ node scripts/i18n.mjs check                                   # fail if any Engl
 node scripts/i18n.mjs extract --out todo.json                 # list missing Spanish entries
 ```
 
-On Node 18, tests that touch `crypto.randomUUID` need `node --experimental-global-webcrypto --test …`.
+On Node 18, tests that touch `crypto.randomUUID` need `node --experimental-global-webcrypto --test …`. Node before 20.12 can also hang for ever when a process ends (nodejs/node#47748: a garbage collection during exit while `AbortSignal.timeout()` signals are waiting to be cleaned up), so now and then a test file prints `ok` for every test and never exits. That is not a failing test: run the file again, or use Node 22, which the project requires (`engines`) and CI and the server run.
 
 `dev.mjs` has its own small request handler and route list: a new API route goes in both `server.mjs` and `dev.mjs` (`test/dev-routes.test.js` compares them), or it works on the server and silently fails in the preview.
 
