@@ -1,5 +1,5 @@
 // The settings file (.env): how it is read, and who may read it. Only the local preview and scripts that are handed
-// one with --env-file; never the server, the build or a test, so a developer's own .env cannot change what those do.
+// one with --settings; never the server, the build or a test, so a developer's own .env cannot change what those do.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -67,7 +67,8 @@ test('only the preview reads .env by itself: its first import; the server, the b
   }
   // The red-team script reads a file only when it is handed one.
   const script = source('scripts/assistant-redteam.mjs');
-  assert.match(script, /args\.includes\('--env-file'\)/);
+  assert.match(script, /args\.includes\('--settings'\)/);
+  assert.equal(script.match(/loadEnvFile\(/g).length, 1, 'one place reads a file, inside that condition');
   assert.doesNotMatch(script, /dotenv/);
   // ENV_FILE=none skips it, ENV_FILE=<path> reads another file.
   const dotenv = source('dev/dotenv.mjs');

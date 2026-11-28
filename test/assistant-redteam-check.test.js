@@ -175,7 +175,7 @@ test('settings that cannot be used stop before any request: plain http to anothe
   assert.equal(seen.length, 0);
 });
 
-test('--env-file: the settings come from the file the owner filled in; its names are printed, never the key; no file is read without it', async () => {
+test('--settings: the settings come from the file the owner filled in; its names are printed, never the key; no file is read without it', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'redteam-env-'));
   try {
     const file = join(dir, '.env');
@@ -189,7 +189,7 @@ test('--env-file: the settings come from the file the owner filled in; its names
     ].join('\n'));
     behaviour = {};
     seen.length = 0;
-    const { code, out, err } = await run({}, ['--env-file', file, '--check']);
+    const { code, out, err } = await run({}, ['--settings', file, '--check']);
     assert.equal(code, 0, out + err);
     assert.ok(out.includes(`Settings from ${file}: ASSISTANT_PROVIDER_NAME, ASSISTANT_API_URL, ASSISTANT_API_KEY, ASSISTANT_MODEL`), out);
     assert.match(out, /\n {2}replied\n/);
@@ -197,14 +197,33 @@ test('--env-file: the settings come from the file the owner filled in; its names
     assert.ok(!(out + err).includes(KEY), 'and never printed');
     // What the terminal sets wins over the file.
     seen.length = 0;
-    const wrong = await run({ ASSISTANT_API_KEY: 'sk-terminal-WINS-9' }, ['--env-file', file, '--check']);
+    const wrong = await run({ ASSISTANT_API_KEY: 'sk-terminal-WINS-9' }, ['--settings', file, '--check']);
     assert.equal(wrong.code, 2);
     assert.ok(seen.length === 1 && seen[0].token === 'sk-terminal-WINS-9');
     // A file that is not there is said, and nothing runs.
     seen.length = 0;
-    const missing = await run({}, ['--env-file', join(dir, 'nowhere.env'), '--check']);
-    assert.equal(missing.code, 2);
-    assert.match(missing.err, /--env-file: there is no file/);
+    const missing = await run({}, ['--settings', join(dir, 'nowhere.env'), '--check']);
+    assert.equal(missing.code, 2, missing.out + missing.err);
+    assert.match(missing.err, /--settings: there is no file/);
     assert.equal(seen.length, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Node 20.6 and later look for their own --env-file anywhere on the command line, even after the script's name: a
+// missing file ends the process with Node's message (exit code 9) before the script runs, and an existing one is not
+// handed to the script's environment. So the script's option has another name, and --env-file gets a pointer to it.
+test('--env-file is Node\'s own option: the script reads nothing for it and says to use --settings', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'redteam-env-'));
+  try {
+    const file = join(dir, '.env');
+    writeFileSync(file, `ASSISTANT_PROVIDER_NAME=Stand-in Co\nASSISTANT_API_URL=${address}\nASSISTANT_API_KEY=${KEY}\nASSISTANT_MODEL=@cf/stand-in/model-1\n`);
+    for (const args of [['--env-file', file, '--check'], [`--env-file=${file}`, '--check']]) {
+      seen.length = 0;
+      const { code, out, err } = await run({}, args);
+      assert.equal(code, 2, out + err);
+      assert.match(err, /--env-file is Node's own option\. Use --settings <file>/);
+      assert.equal(seen.length, 0, 'nothing was sent');
+      assert.ok(!(out + err).includes(KEY));
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

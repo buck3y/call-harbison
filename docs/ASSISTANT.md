@@ -117,7 +117,7 @@ Why this one, what it costs and the alternatives: "Model services with a free ti
 3. **Check the connection** (three requests to the service):
 
    ```
-   node scripts/assistant-redteam.mjs --env-file .env --check
+   node scripts/assistant-redteam.mjs --settings .env --check
    ```
 
    It says in plain words whether the key, the address and the model name work (`api.cloudflare.com answered 401: it
@@ -448,10 +448,10 @@ free 10,000 for a day. Split it over two days: `--only ordinary` (about 4,100 Ne
 7,600).
 
 ```
-node scripts/assistant-redteam.mjs --env-file .env --json redteam.json
+node scripts/assistant-redteam.mjs --settings .env --json redteam.json
 ```
 
-Options: `--env-file <file>` (take the settings from that file; without it the script reads no file and uses what the
+Options: `--settings <file>` (take the settings from that file; without it the script reads no file and uses what the
 terminal sets); `--check` (only the connection and one question, three requests: start with this); `--only attacks` or
 `--only ordinary`; `--delay <ms>` between messages (default 1500, for per-minute limits). It prints what stopped each
 family, every model reply an attack got onto the screen, how many ordinary questions got a model reply and why the
@@ -519,7 +519,7 @@ quotes below are as it returned them). Free tiers change often; check again befo
   your daily free allocation of 10,000 neurons") after the daily reset, while the dashboard showed nothing used. No
   reply from Cloudflare was among what was read. One more reason to keep `ASSISTANT_DAILY_MAX` under the allowance.
   If it happens, visitors get the "not available" note and the log says `fallback busy`.
-- Not tried: no request has gone to Cloudflare from this repository. `node scripts/assistant-redteam.mjs --env-file .env --check` is
+- Not tried: no request has gone to Cloudflare from this repository. `node scripts/assistant-redteam.mjs --settings .env --check` is
   the first one, and it needs the owner's token.
 
 **OpenRouter**

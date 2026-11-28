@@ -4,10 +4,11 @@
 // formats work: Anthropic's Messages API (an address on api.anthropic.com or ending in /v1/messages) and the
 // chat-completions format of every other service.
 //
-//   node scripts/assistant-redteam.mjs --env-file .env [options]
+//   node scripts/assistant-redteam.mjs --settings .env [options]
 //   ASSISTANT_API_URL=… ASSISTANT_API_KEY=… ASSISTANT_MODEL=… node scripts/assistant-redteam.mjs [options]
-//     --env-file <file>         take the settings from this file (the format of .env.example); what the terminal
-//                               already sets wins. Without it no file is read.
+//     --settings <file>         take the settings from this file (the format of .env.example); what the terminal
+//                               already sets wins. Without it no file is read. (Not called --env-file: that is an
+//                               option of Node itself, which acts on it wherever it stands on the command line.)
 //     --check                   only see that the key, the address and the model name work: one small request, then
 //                               one ordinary question through the whole pipeline (about three requests). Start here.
 //     --only attacks|ordinary   run one half
@@ -37,19 +38,25 @@ const only = opt('only', '');
 const delay = checkOnly ? 0 : Number(opt('delay', '1500'));
 const jsonFile = opt('json', '');
 
-// --env-file <file>: the settings file, read only when asked for. Its names are printed, never its values.
-const envFile = opt('env-file', '');
-if (args.includes('--env-file')) {
-  if (!envFile || !existsSync(envFile)) {
-    console.error(`--env-file: there is no file ${envFile ? `"${envFile}"` : 'named after it'}. Copy .env.example to .env and fill in the assistant's lines (docs/ASSISTANT.md).`);
+// --settings <file>: the settings file, read only when asked for. Its names are printed, never its values.
+// Node 20.6 and later act on their own --env-file wherever it stands on the command line, even after this script's
+// name (a missing file ends the process before this line runs), so that name is not used here and gets a pointer.
+if (args.some((a) => a === '--env-file' || a.startsWith('--env-file='))) {
+  console.error("--env-file is Node's own option. Use --settings <file>, for example: node scripts/assistant-redteam.mjs --settings .env --check");
+  process.exit(2);
+}
+const settingsFile = opt('settings', '');
+if (args.includes('--settings')) {
+  if (!settingsFile || !existsSync(settingsFile)) {
+    console.error(`--settings: there is no file ${settingsFile ? `"${settingsFile}"` : 'named after it'}. Copy .env.example to .env and fill in the assistant's lines (docs/ASSISTANT.md).`);
     process.exit(2);
   }
-  const names = loadEnvFile(envFile);
-  console.log(`Settings from ${envFile}: ${names.join(', ') || 'none (every setting in it is empty or already set)'}`);
+  const names = loadEnvFile(settingsFile);
+  console.log(`Settings from ${settingsFile}: ${names.join(', ') || 'none (every setting in it is empty or already set)'}`);
 }
 
 if (!process.env.ASSISTANT_API_URL || !process.env.ASSISTANT_MODEL) {
-  console.error('Set ASSISTANT_API_URL and ASSISTANT_MODEL (and ASSISTANT_API_KEY if the service needs one), in the terminal or in a file given with --env-file. See docs/ASSISTANT.md.');
+  console.error('Set ASSISTANT_API_URL and ASSISTANT_MODEL (and ASSISTANT_API_KEY if the service needs one), in the terminal or in a file given with --settings. See docs/ASSISTANT.md.');
   process.exit(2);
 }
 const provider = process.env.ASSISTANT_PROVIDER_NAME || 'red team';
