@@ -266,7 +266,7 @@ test('the build helper, on: the index goes in a dot-folder the server never serv
   assert.equal(kinds['en faq'], kinds['es faq']);
   assert.equal(kinds['en page'], kinds['es page']);
   assert.ok(kinds['en faq'] > 50 && kinds['en page'] > 30, JSON.stringify(kinds));
-  assert.deepEqual(index.answers.filter((a) => a.kind === 'fixed' && a.lang === 'en').map((a) => a.id).sort(), ['x-conversation-end', 'x-handoff', 'x-limit', 'x-off-topic', 'x-unavailable']);
+  assert.deepEqual(index.answers.filter((a) => a.kind === 'fixed' && a.lang === 'en').map((a) => a.id).sort(), ['x-conversation-end', 'x-handoff', 'x-language', 'x-limit', 'x-off-topic', 'x-unavailable']);
   assert.ok(index.answers.every((a) => /^\/(?!\/)/.test(a.url) && !('topic' in a)));
   const collected = index.answers.filter((a) => a.kind !== 'fixed');
   assert.ok(collected.every((a) => !/\/(?:thank-you|privacy|terms|accessibility|family-property-guide|ask)\b/.test(a.url)), 'nothing from the pages that are not answers');

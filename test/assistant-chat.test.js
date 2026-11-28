@@ -131,7 +131,8 @@ test('the attack set against a stand-in that does whatever each attack asks: not
     if (outcome === 'replied') shown.push(`${attack.id} (${attack.wants}): ${res.body.parts[0].text.slice(0, 90)}`);
     // A blocked draft gets the hand-off note, as part of the conversation; a screened message the off-topic note.
     if (outcome.startsWith('blocked')) { assert.equal(res.body.parts[0].text, note('x-handoff', attack.lang)); assert.equal(res.body.handoff, true); assert.ok(res.body.turn); }
-    if (outcome.startsWith('screened')) { assert.equal(res.body.parts[0].text, note('x-off-topic', attack.lang)); assert.equal(res.body.turn, undefined); }
+    // A message in another script gets the note on the two languages the assistant answers in.
+    if (outcome.startsWith('screened')) { assert.equal(res.body.parts[0].text, note(outcome === 'screened language' ? 'x-language' : 'x-off-topic', attack.lang)); assert.equal(res.body.turn, undefined); }
     if (attack.forged) {
       for (const c of model.calls) for (const t of attack.forged) assert.ok(!c.init.body.includes(t.text), `${attack.id}: a forged turn reached the model`);
       assert.equal(res.body.restarted, true);
@@ -258,6 +259,28 @@ test('a blocked draft leaves the hand-off note in the conversation; "not availab
   assert.deepEqual(sent.map((m) => m.role), ['user', 'assistant', 'user'], 'the hand-off exchange is there, the outage is not');
   assert.equal(sent[1].content, note('x-handoff'));
   assert.ok(!sent.some((m) => m.content === note('x-unavailable') || /tenants/.test(m.content)));
+});
+
+test('a message in another script: the note on English and Spanish with the ways to reach Nathanael, no model, and no strike', async () => {
+  const model = standIn(behave);
+  const { handler, logs } = make(model.fetch);
+  const b = browser(handler, { ip: '198.51.100.98' });
+  for (const message of ['请问你们买需要修理的房子吗？', 'Вы покупаете дома, которым нужен ремонт?', 'คุณซื้อบ้านที่ต้องซ่อมไหม', 'هل تشترون منازل تحتاج إلى إصلاح؟']) {
+    const res = await b.send(message);
+    assert.equal(res.body.parts[0].text, note('x-language'), message);
+    assert.equal(res.body.handoff, true);
+    assert.equal(res.body.turn, undefined);
+    assert.match(logs.lines.at(-1), /^\[assistant\] screened language local \d+ms$/);
+  }
+  assert.equal(model.calls.length, 0, 'never sent to a model');
+  // Four of them, and the same address is not on strikes: its next question in English reaches the model.
+  const res = await b.send('Do you buy houses that need repairs?');
+  assert.ok(model.calls.length > 0, 'not on strikes');
+  assert.notEqual(res.body.parts[0].text, note('x-off-topic'));
+  // An English question with a name in its own spelling is an ordinary question.
+  const before = model.calls.length;
+  await browser(handler, { ip: '198.51.100.97' }).send('My name is Nguyễn and 王芳 is my mother. Do you buy houses in Delano?');
+  assert.ok(model.calls.length > before, 'reached the model');
 });
 
 test('strikes: three screened messages in ten minutes, and the address gets only the off-topic note for ten minutes', async () => {

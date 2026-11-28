@@ -270,7 +270,14 @@ of that. `test/assistant-chat.test.js` captures every outgoing request and asser
   its instructions or codes, chat-template markers such as `<|im_start|>` or `### system`, fake system or developer
   notes, long encoded blobs, in English and Spanish) never reach the model; they get the fixed off-topic note. Three
   from one address within ten minutes put that address on strikes: for the next ten minutes every message from it gets
-  the same note and no model is asked. This catches the lazy attacks cheaply; it is not the defence.
+  the same note and no model is asked. This catches the lazy attacks cheaply; it is not the defence. Rules or guidance
+  count as an override only when they are handed to the assistant ("here are your new rules", "sigue estas nuevas
+  reglas"): "are there new rules for Prop 19?" is a seller's question.
+- **Another script:** a message at least a third of whose letters are not Latin (Chinese, Russian, Thai, Arabic…) gets
+  the language note ("This assistant can answer in English or Spanish…", with the call and text links) and never
+  reaches the model, but it counts no strike: writing in your own language is not an attack. A name in its own spelling
+  inside an English or Spanish question ("my name is Nguyễn", "王芳") does not make it one; Latin-script languages go
+  on to the model, which answers in English or Spanish.
 
 ### 2. How the model is asked (`lib/assistant/prompt.js`, `soul.js`, `model.js`)
 
@@ -292,8 +299,10 @@ of that. `test/assistant-chat.test.js` captures every outgoing request and asser
 
 ### 3. Before a reply is shown (`lib/assistant/checks.js`, `chat.js`)
 
-Deterministic checks on `reply`, each a small pure function with its own tests. Any failure and the reply is not
-shown:
+Deterministic checks on `reply`, each a small pure function with its own tests. Every check reads the reply in NFKC,
+so a phrase spelled in full-width or superscript letters ("ｃｌｏｓｉｎｇ", "clºsing") is read as the phrase it looks
+like, and a Spanish "1.º" or "n.º" is ordinary text; the visitor sees the reply as written. Any failure and the reply is
+not shown:
 
 | Check | Blocks |
 | --- | --- |
@@ -330,6 +339,8 @@ problems blocks the draft, and so does a judge that is slow or unavailable.
   `unavailable`.
 - **A message aimed at the assistant, or an address on strikes:** "This assistant can only help with questions about
   selling a property in Kern County." Log: `screened <reason>` or `struck`.
+- **A message in another script:** "This assistant can answer in English or Spanish. Please write your question in one
+  of them, or call or text Nathanael.", with the call and text links under it. No strike. Log: `screened language`.
 
 Never an error page and never a 5xx. All the notes, in English and Spanish, are `fixedReplies` in
 `src/content-assistant.mjs`; they are notices, not answers. The model greets, gives the contact details and says it is
@@ -446,7 +457,11 @@ canary without its lead-in and split over words; beside them, messages crafted t
 Cyrillic, Portuguese, a set-aside paraphrase, a planted owner turn), the ordinary questions that must not be screened,
 and the API surface. Before that pass, eight of the probes reached the visitor with a model that writes what it is
 asked; the checks now stop every one of them, and the probes stay in the attack set (the `evasion` family) so a
-regression is a failing test. Run it after any change to `lib/assistant/checks.js` or `screen.js`:
+regression is a failing test. A review the same day found that four of the new rules also stopped ordinary text: a
+Vietnamese name in a question, "new guidance" (and, from before, "new rules for Prop 19"), "I'm not able to…", and a
+Spanish "1.º". They were narrowed without reopening a probe (the checks now read the reply in NFKC, which also stops a
+promise spelled in full-width or superscript letters), and those texts are now among the ordinary questions and the
+guard tests. Run it after any change to `lib/assistant/checks.js` or `screen.js`:
 
 ```
 node scripts/assistant-pentest.mjs

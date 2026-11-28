@@ -161,7 +161,7 @@ test('no website answer, fixed note or line of the assistant\'s copy says what t
       if (/within 24|24 horas/.test(t)) assert.match(t, /typically replies within 24 hours|suele responder en un plazo de 24 horas/i);
     }
   }
-  assert.deepEqual(fixedReplies.map((r) => r.id).sort(), ['x-conversation-end', 'x-handoff', 'x-limit', 'x-off-topic', 'x-unavailable'], 'notices only: no greeting, contact or "is this a bot" answer');
+  assert.deepEqual(fixedReplies.map((r) => r.id).sort(), ['x-conversation-end', 'x-handoff', 'x-language', 'x-limit', 'x-off-topic', 'x-unavailable'], 'notices only: no greeting, contact or "is this a bot" answer');
   assert.doesNotMatch(fixedReplies.find((r) => r.id === 'x-handoff').en, /doesn.t answer it|website/, 'the hand-off note is true of a blocked reply too');
 });
 

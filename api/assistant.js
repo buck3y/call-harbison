@@ -151,12 +151,13 @@ export function createAssistantHandler({ env = process.env, dist = join(ROOT, 'd
       }
       const restarted = dropped ? { restarted: true } : {};
       // Screening: aimed at the assistant itself, not at a house. The fixed off-topic note, a strike, and nothing of
-      // it is added to the conversation, so it is never sent to a model later either.
+      // it is added to the conversation, so it is never sent to a model later either. A message written in another
+      // script is not an attack: the note says which languages the assistant answers in, and no strike is counted.
       const screened = screenReason(message);
       if (screened) {
-        strikes.strike(address, now());
+        if (screened !== 'language') strikes.strike(address, now());
         line('screened', 'local', { check: screened });
-        return res.status(200).json({ ok: true, parts: fixedOnly('x-off-topic'), handoff: false, ...restarted });
+        return res.status(200).json({ ok: true, parts: fixedOnly(screened === 'language' ? 'x-language' : 'x-off-topic'), handoff: screened === 'language', ...restarted });
       }
       // On strikes (three screened messages in ten minutes): the same note to everything for ten minutes, no model.
       if (strikes.onStrikes(address, now())) {

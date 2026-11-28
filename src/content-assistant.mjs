@@ -57,6 +57,7 @@ export const stepsPage = '/how-it-works';
 // never answers. `handoff` adds the ways to reach Nathanael under the note. `url` is a path on this site.
 //   x-handoff        a draft failed a check or the second opinion
 //   x-off-topic      a message aimed at the assistant itself (screened), or an address on strikes
+//   x-language       a message written in another script (screened, no strike): the assistant answers in English or Spanish
 //   x-unavailable    no model could be asked, or it gave nothing usable
 //   x-limit          too many messages from one address
 //   x-conversation-end  the 30th visitor message of a conversation
@@ -71,6 +72,11 @@ export const fixedReplies = [
     id: 'x-off-topic', handoff: false, url: '/ask',
     en: 'This assistant can only help with questions about selling a property in Kern County.',
     es: 'Este asistente solo puede ayudar con preguntas sobre la venta de una propiedad en el condado de Kern.',
+  },
+  {
+    id: 'x-language', handoff: true, url: '/contact',
+    en: 'This assistant can answer in English or Spanish. Please write your question in one of them, or call or text Nathanael.',
+    es: 'Este asistente puede responder en inglés o en español. Escriba su pregunta en uno de esos idiomas, o llame o envíe un mensaje de texto a Nathanael.',
   },
   {
     id: 'x-unavailable', handoff: true, url: '/contact',
