@@ -249,7 +249,7 @@ async function saveToSupabase(lead, env) {
   const text = await res.text();
   // Migration 002 not run yet? Save the core lead instead of losing it.
   if (res.status === 400 && /column/i.test(text) && env.SELLER_OPERATIONS_ENABLED !== 'true' && !['buyer', 'investor', 'home_value'].includes(lead.route_interest)) {
-    console.warn('[leads] Supabase missing new columns — run supabase/migrations/002_family_transition.sql. Saving core fields.');
+    console.warn('[leads] The database is missing new columns — run database/migrations/002_family_transition.sql. Saving core fields.');
     const core = Object.fromEntries(LEGACY_FIELDS.map((k) => [k, lead[k] || null]));
     const retry = await fetchWithRetry(endpoint, {
       method: 'POST',

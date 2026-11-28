@@ -130,7 +130,7 @@ an error.
 If GitHub cannot be reached, or its public API has hit its hourly limit for this server (60 questions an hour), the
 script stops and says so. Wait and try again, or deploy without the check: `sudo SKIP_CI_CHECK=1 call-harbison-deploy`.
 
-A release that brings a new database change (a new file in `supabase/migrations/`) applies it when it starts. If
+A release that brings a new database change (a new file in `database/migrations/`) applies it when it starts. If
 the change fails, nothing of it is applied, that release refuses to start, and the script puts the previous release
 back, so the site keeps running on the database as it was.
 
@@ -161,7 +161,7 @@ sudo systemctl restart call-harbison
 ```
 
 Rolling back the code does not roll back the database: an older release runs on the database as the newer one left
-it. The changes in `supabase/migrations/` only add tables and columns, so that works. To go back to an earlier copy of
+it. The changes in `database/migrations/` only add tables and columns, so that works. To go back to an earlier copy of
 the data itself, restore a backup (below).
 
 ## Checking on it
@@ -199,7 +199,7 @@ The leads, the HQ pipeline, partners and ad spend live in a PostgreSQL database 
 process (PGlite), with its files in `/var/lib/call-harbison/db`. There is no separate database program to install or
 look after, and nothing listens on the network for it.
 
-- **It sets itself up.** The first start creates it; every start applies any new file in `supabase/migrations/`,
+- **It sets itself up.** The first start creates it; every start applies any new file in `database/migrations/`,
   each exactly once. If one fails, the site does not start and the journal names the file.
 - **One process at a time.** Only the running site may open the folder. A second copy (a second server, a script)
   is refused with a message naming the process that has it open. Stop the site before restoring a backup.
@@ -284,7 +284,7 @@ the server; earlier history stays at Harbison Standard.
 | `HQ_SESSION_SECRET` | no | Your own key for HQ sign-ins instead of the generated `signing-key`. At least 32 characters; a shorter one is ignored |
 | `DATABASE_DIR`, `ANALYTICS_DIR` | no | Keep the database or the statistics somewhere other than the state folder |
 
-To use a hosted Supabase database instead of the server's own, set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
+The leads are always kept in the server's own database. A `SUPABASE_URL` or `SUPABASE_SERVICE_ROLE_KEY` left in the settings is ignored, with a `[setup]` line saying so.
 
 At start the site says once, in its log, what the settings leave switched off and why (lines beginning `[setup]` and
 `[hq]`): `journalctl -u call-harbison -n 30`.

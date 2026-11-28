@@ -27,8 +27,8 @@ before(() => {
   state = join(base, 'state');
   dir = join(state, 'db');
   schema = join(base, 'schema');
-  cpSync(join(ROOT, 'supabase', 'schema.sql'), join(schema, 'schema.sql'));
-  cpSync(join(ROOT, 'supabase', 'migrations'), join(schema, 'migrations'), { recursive: true });
+  cpSync(join(ROOT, 'database', 'schema.sql'), join(schema, 'schema.sql'));
+  cpSync(join(ROOT, 'database', 'migrations'), join(schema, 'migrations'), { recursive: true });
 });
 after(async () => { await closeLocalDatabase().catch(() => {}); rmSync(base, { recursive: true, force: true }); });
 

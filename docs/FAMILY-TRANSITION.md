@@ -2,10 +2,11 @@
 
 Page: `/sell-loved-ones-house` (old `/sell-parents-house` redirects here) · Partner short link: `/family?ref=<slug>` · Printable leave-behind: `/family-property-guide` (noindex)
 
-## 1. Database (Supabase)
-1. Run `supabase/schema.sql` (if not already), then `supabase/migrations/002_family_transition.sql`.
-2. Set `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` in Vercel. If 002 hasn't run, the API still saves core fields and logs a warning.
-3. Views: `v_funnel`, `v_cost_per_stage`, `v_partner_results`, `v_uncontacted`. Enter monthly spend in `ad_spend`.
+## 1. Database
+1. Nothing to run by hand: the site's own database applies `database/schema.sql` and every file in
+   `database/migrations/`, 002 included, when it starts (docs/VPS.md).
+2. Views: `v_funnel`, `v_cost_per_stage`, `v_partner_results`, `v_uncontacted`. Monthly spend is entered in HQ →
+   Partners ("Record monthly ad spend").
 
 ## 2. Partner links
 Each partner gets `callharbison.com/family?ref=<slug>`. Add a partner in HQ → Partners ("Add or update a partner");

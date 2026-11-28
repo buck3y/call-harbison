@@ -131,7 +131,7 @@ test('the lead is stored as before, then its visit summary, rebuilt; Do Not Trac
 test('a database without the journey column: the lead is stored and alerted, one log line, nothing else', async () => {
   // The schema as it was before this change: every file but the new migration.
   const schema = temp('hbh-journey-schema-');
-  const repo = fileURLToPath(new URL('../supabase/', import.meta.url));
+  const repo = fileURLToPath(new URL('../database/', import.meta.url));
   cpSync(repo, schema, { recursive: true, filter: (src) => !src.endsWith('_lead_journey.sql') });
   const site = await start(temp('hbh-journey-old-db-'), schema);
   resetLeadLimiters(); // the test above sent six from this address

@@ -17,7 +17,7 @@ import intakeHandler from './api/intake.js';
 import trackHandler from './api/track.js';
 import mcpHandler from './api/mcp.js';
 import assistantHandler, { assistantStatus } from './api/assistant.js';
-import { dropTestSwitches, startupNotes } from './server.mjs';
+import { dropIgnoredSettings, startupNotes } from './server.mjs';
 import { family } from './src/family.mjs';
 import { flushAnalytics } from './lib/analytics-store.js';
 import { closeLocalDatabase, databaseMode, openLocalDatabase, useDatabase } from './lib/local-database.js';
@@ -34,6 +34,8 @@ const HOST = process.env.HOST || '127.0.0.1';
 // There was a `--mock` mode that filled HQ with sample leads behind the password "demo". It is gone: HQ has one
 // source, the database.
 if (process.argv.includes('--mock')) console.log('The sample-data mode was removed: HQ shows the real database in ./.data/db. Set HQ_PASSWORD (12 characters or more) in .env to sign in.');
+// Settings the site ignores (a hosted database, the tests' switches) go first, before the database is chosen.
+dropIgnoredSettings(process.env, console.warn);
 if (databaseMode(process.env) === 'local') {
   // The same database the server uses, in ./.data/db unless STATE_DIRECTORY or DATABASE_DIR says otherwise.
   const db = await openLocalDatabase({ env: process.env });
@@ -45,7 +47,6 @@ if (databaseMode(process.env) === 'local') {
 }
 
 // The same notes the server prints at start: what is switched off, and which setting would switch it on.
-dropTestSwitches(process.env, console.warn);
 if (/HQ_PASSWORD/.test(noteHqSetup(process.env, console.warn) || '')) console.warn('[hq] In this preview the settings file is .env in the project folder (copy .env.example): add HQ_PASSWORD=<12 characters or more>, then start the preview again.');
 for (const note of startupNotes(process.env)) console.warn(`[setup] ${note}`);
 

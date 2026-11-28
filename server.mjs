@@ -99,17 +99,24 @@ export function pinClientIp(req, trust = 'loopback') {
   return ip;
 }
 
-// ---------- Switches that exist for the tests ----------
+// ---------- Settings a real server ignores ----------
 
-// A test hands the handlers its own settings, and some of those lift a rule a real server must keep: with
-// HQ_ALLOW_SHORT_PASSWORD a four-letter HQ password would sign in. The server and the preview take such names out
-// of their environment before anything reads it, and say so. Returns the names it dropped, never a value.
-const TEST_SWITCHES = ['HQ_ALLOW_SHORT_PASSWORD'];
-export function dropTestSwitches(env = process.env, log = console.warn) {
-  const dropped = TEST_SWITCHES.filter((name) => name in env);
+// The server and the preview take these names out of their environment before anything reads them (the database is
+// opened after this), and say so. Returns the names it dropped, never a value.
+// - HQ_ALLOW_SHORT_PASSWORD: a switch for the tests; with it a four-letter HQ password would sign in.
+// - SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY: the leads live in this server's own database, never a hosted one. The
+//   handlers still read SUPABASE_URL internally: useDatabase() points it at the in-process database, and the tests
+//   point it at their stand-ins.
+const IGNORED = {
+  HQ_ALLOW_SHORT_PASSWORD: 'is a switch for the tests and is ignored',
+  SUPABASE_URL: 'is ignored: the leads are kept in this server\'s own database',
+  SUPABASE_SERVICE_ROLE_KEY: 'is ignored: the leads are kept in this server\'s own database',
+};
+export function dropIgnoredSettings(env = process.env, log = console.warn) {
+  const dropped = Object.keys(IGNORED).filter((name) => name in env);
   for (const name of dropped) {
     delete env[name];
-    log(`[setup] ${name} is a switch for the tests and is ignored: remove it from the settings.`);
+    log(`[setup] ${name} ${IGNORED[name]}: remove it from the settings.`);
   }
   return dropped;
 }
@@ -364,8 +371,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     console.error('No ./dist/index.html yet. Run "npm run build" first.');
     process.exit(1);
   }
-  // The site's own database, unless SUPABASE_URL names a Supabase project. It is ready (schema applied) before the
-  // first request; if it cannot be opened the site does not start, rather than take leads it cannot store.
+  // Settings this server ignores (a hosted database, the tests' switches) go first, before the database is chosen.
+  dropIgnoredSettings(process.env, console.warn);
+  // The site's own database. It is ready (schema applied) before the first request; if it cannot be opened the site
+  // does not start, rather than take leads it cannot store.
   if (databaseMode(process.env) === 'local') {
     try {
       const db = await openLocalDatabase({ env: process.env });
@@ -378,7 +387,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     startDailyBackups();
   }
   // What is switched off, and why, said once. Names settings, never their values.
-  dropTestSwitches(process.env, console.warn);
   noteHqSetup(process.env, console.warn);
   for (const note of startupNotes(process.env)) console.warn(`[setup] ${note}`);
   // Whether "Ask a question" is on, and whether questions go to a model or are answered by the search alone.

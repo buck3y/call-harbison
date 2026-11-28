@@ -156,24 +156,26 @@ test('a partner link points at the public site, also when HQ has an address of i
 
 // ---------- No sample data, no test switch, on a running server ----------
 
-test('HQ_ALLOW_SHORT_PASSWORD is for the tests: the server and the preview drop it, and say so', () => {
-  assert.equal(typeof serverModule.dropTestSwitches, 'function');
-  const env = { HQ_PASSWORD: 'demo', HQ_ALLOW_SHORT_PASSWORD: '1', SUPABASE_URL: 'https://db.invalid', SUPABASE_SERVICE_ROLE_KEY: 'k' };
+test('the server and the preview ignore the tests\' short-password switch and any hosted database, and say so', () => {
+  assert.equal(typeof serverModule.dropIgnoredSettings, 'function');
+  const env = { HQ_PASSWORD: 'demo', HQ_ALLOW_SHORT_PASSWORD: '1', SUPABASE_URL: 'https://db.invalid', SUPABASE_SERVICE_ROLE_KEY: 'SECRET-KEY-9' };
   assert.equal(hqSetupProblem(env), null, 'the switch works where a test passes its own settings');
   const said = [];
-  assert.deepEqual(serverModule.dropTestSwitches(env, (line) => said.push(line)), ['HQ_ALLOW_SHORT_PASSWORD']);
-  assert.equal('HQ_ALLOW_SHORT_PASSWORD' in env, false);
+  assert.deepEqual(serverModule.dropIgnoredSettings(env, (line) => said.push(line)), ['HQ_ALLOW_SHORT_PASSWORD', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY']);
+  assert.deepEqual(env, { HQ_PASSWORD: 'demo' });
   assert.match(hqSetupProblem(env), /HQ_PASSWORD is shorter than 12 characters/);
-  assert.equal(said.length, 1);
+  assert.equal(said.length, 3);
   assert.match(said[0], /^\[setup\] HQ_ALLOW_SHORT_PASSWORD is a switch for the tests and is ignored/);
-  assert.ok(!said[0].includes('demo'), 'never a value');
-  assert.deepEqual(serverModule.dropTestSwitches({ HQ_PASSWORD: 'a long enough password' }, (line) => said.push(line)), []);
-  assert.equal(said.length, 1, 'nothing to say when it is not set');
-  // Both entry points call it before HQ is checked.
+  assert.match(said[1], /^\[setup\] SUPABASE_URL is ignored: the leads are kept in this server's own database/);
+  assert.ok(!said.join(' ').includes('demo') && !said.join(' ').includes('SECRET-KEY-9') && !said.join(' ').includes('db.invalid'), 'never a value');
+  assert.deepEqual(serverModule.dropIgnoredSettings({ HQ_PASSWORD: 'a long enough password' }, (line) => said.push(line)), []);
+  assert.equal(said.length, 3, 'nothing to say when none is set');
+  // Both entry points call it before the database is chosen, so a SUPABASE_URL in the settings cannot send leads elsewhere.
   for (const file of ['server.mjs', 'dev.mjs']) {
     const text = source(file);
-    const at = text.lastIndexOf('dropTestSwitches(process.env');
+    const at = text.indexOf('dropIgnoredSettings(process.env');
     assert.ok(at > 0, `${file} calls it`);
+    assert.ok(at < text.indexOf('databaseMode(process.env)'), `${file}: before the database is chosen`);
     assert.ok(at < text.lastIndexOf('noteHqSetup(process.env'), `${file}: before HQ's own check`);
   }
 });

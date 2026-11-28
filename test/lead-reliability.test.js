@@ -151,7 +151,7 @@ test('migration rollback and service-only RLS privileges are enforced in disposa
   await assert.rejects(db.query('select public.lead_command_status($1,$2,false)',[randomUUID(),'a'.repeat(64)]),/permission denied/);
   await db.exec('reset role');
  }
- const sql=await readFile(new URL('../supabase/migrations/20261102000000_lead_reliability.sql',import.meta.url),'utf8');assert.match(sql,/^begin;/m);assert.match(sql,/commit;/);
+ const sql=await readFile(new URL('../database/migrations/20261102000000_lead_reliability.sql',import.meta.url),'utf8');assert.match(sql,/^begin;/m);assert.match(sql,/commit;/);
  // A failed transactional DDL batch leaves no partial schema behind.
  await assert.rejects(db.exec('begin;create table public.synthetic_atomicity(id integer);select 1/0;commit;'));await db.exec('rollback;');
  assert.equal((await db.query("select to_regclass('public.synthetic_atomicity') name")).rows[0].name,null);
@@ -160,7 +160,7 @@ test('migration rollback and service-only RLS privileges are enforced in disposa
 test('actual additive migration rolls back completely when a late statement fails',async()=>{
  const file='20261102000000_lead_reliability.sql';const db=await createTestDatabase({excludeMigrations:[file]});
  try{
-  const sql=await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8');
+  const sql=await readFile(new URL(`../database/migrations/${file}`,import.meta.url),'utf8');
   await assert.rejects(db.exec(sql.replace(/commit;\s*$/,'select 1/0; commit;')));await db.exec('rollback');
   assert.equal((await db.query("select to_regclass('public.lead_commands') name")).rows[0].name,null);
   assert.equal((await db.query("select count(*)::int n from information_schema.columns where table_name='leads' and column_name='details_revision'")).rows[0].n,0);

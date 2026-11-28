@@ -52,7 +52,7 @@ lib/                     ← also: intake normalizer, IP/rate-limit helper, retr
 server.mjs               ← the production server: pages, APIs, database, shutdown
 build.mjs                ← generates ./dist (pages, fingerprinted assets, sitemap.xml, robots.txt, llms.txt)
 dev.mjs, dev/            ← local preview server; dev/ also holds the sample records the tests use (nothing that runs loads them)
-supabase/                ← schema.sql + migrations: the database's tables, applied by the site itself at start
+database/                ← schema.sql + migrations: the database's tables, applied by the site itself at start
 scripts/                 ← restore-database.mjs, i18n checks, two manual workers (off)
 deploy/                  ← systemd unit, Caddy config, release script
 test/                    ← `npm test`

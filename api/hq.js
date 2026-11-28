@@ -173,7 +173,7 @@ export function buildSearchOr(rawQ) {
 // ---------- setup ----------
 // The test fixtures under dev/ use the password "demo" and opt out of the length rule with
 // HQ_ALLOW_SHORT_PASSWORD=1. Not for a real server: server.mjs and the preview take that switch out of their
-// environment at start (dropTestSwitches), so only a test that passes its own settings can use it.
+// environment at start (dropIgnoredSettings in server.mjs), so only a test that passes its own settings can use it.
 export const hqPasswordUsable = (env) => {
   const password = typeof env.HQ_PASSWORD === 'string' ? env.HQ_PASSWORD : '';
   return password.length >= MIN_PASSWORD_LENGTH || (password.length > 0 && env.HQ_ALLOW_SHORT_PASSWORD === '1');
