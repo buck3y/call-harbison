@@ -22,7 +22,7 @@ there). Run the checks in [After the first start](#after-the-first-start) on the
 | Piece | Job |
 | --- | --- |
 | Caddy, ports 80 and 443 | HTTPS certificates, compression, the redirect from `callharbison.com` to `www.callharbison.com`, a 5 MB request limit, the access log (`/var/log/caddy/call-harbison-access.log`, no query strings, no cookies, addresses shortened) |
-| Node app, `127.0.0.1:3000` (`server.mjs`) | Serves `./dist` and the four API routes. Reads `vercel.json` for redirects, rewrites and headers (the file keeps its name). Opens the database before it answers anything |
+| Node app, `127.0.0.1:3000` (`server.mjs`) | Serves `./dist` and the API routes. Reads `vercel.json` for redirects, rewrites and headers (the file keeps its name). Opens the database before it answers anything |
 | `/var/lib/call-harbison` (the state folder) | Everything that changes: `db/` (the database), `backups/`, `analytics/`, `signing-key`. Releases never touch it |
 | Resend (optional) | Email alerts for new leads. Without it, a lead is stored and shows in `/hq`, nobody is emailed |
 

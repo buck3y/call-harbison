@@ -105,7 +105,8 @@ The dev server does not watch files: after editing, run `npm run build` (it serv
   - Shell on every view: a navy sidebar with line icons (inline SVG) and a gold fill on the current item, a top bar with the page title, and white cards (radius 16, one hairline, one soft shadow, 24px padding) on `#F4F5F7`. Below 1024px the sidebar becomes a menu over the page.
   - Overview: KPI cards with the change against the previous period, then chart cards, a table card with status pills, and short lists. Palette and type are still Call Harbison's (navy, gold, Public Sans).
   - Charts: several hues are allowed, in the fixed order validated in `static/hq/app.js` (blue `#2A5C9A` first, gold for the highlighted series; navy fails as a mark colour). One y-axis per chart. Donuts only for a share of a whole with at most six slices, labelled in a legend. Every chart has a table view. Status colours are for status only.
-  - Only real figures: every KPI, change and chart comes from what the API returns. No decorative numbers, promo banners or profile cards.
+  - Only real figures: every KPI, change and chart comes from what the API returns. No decorative numbers, promo banners or profile cards. A card with nothing recorded says so in words, never a zero that reads as a result.
+  - The website view has sections (Overview, Pages, Form, Sources, Visitors, Speed and problems), built from the `query()` contract in `lib/analytics-store.js`, in plain words ("visits", "left without a second page"). The lead drawer shows the lead's `journey` as "How they found the site".
   - No inline script, inline event handler or outside file: its content security policy allows none. Every id, `name` and `data-*` is a hook for `app.js`, `operations.js` or a test.
 - **The owner rejects template-looking UI on the public site:**
   - no uppercase "eyebrow" labels (the markup and the CSS rule are gone; don't add them back)

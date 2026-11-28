@@ -1,6 +1,6 @@
 # Call Harbison
 
-Website for Call Harbison (callharbison.com): "Property problem? Call Harbison." Static pages plus four small API routes. It runs on one Linux server (a Vultr VPS): a single Node process serves the pages and the APIs, keeps the leads in its own database on the server's disk, and keeps its own visitor statistics. No outside accounts are needed. Setup, deploys, backups and restore: [docs/VPS.md](docs/VPS.md).
+Website for Call Harbison (callharbison.com): "Property problem? Call Harbison." Static pages plus a few small API routes. It runs on one Linux server (a Vultr VPS): a single Node process serves the pages and the APIs, keeps the leads in its own database on the server's disk, and keeps its own visitor statistics. No outside accounts are needed. Setup, deploys, backups and restore: [docs/VPS.md](docs/VPS.md).
 
 ## One CRM for both websites
 
@@ -126,14 +126,18 @@ Private, password-protected team panel at **https://www.callharbison.com/hq**.
 - **Dashboard:** leads waiting for first contact, follow-ups due, new today / 7 days, open pipeline, appointments, median time to first contact, gross profit (90 days), leads per week, pipeline by stage, brand, source, path of interest, and a live delivery/integration readiness card with a one-click test email alert (`Send test email alert`).
 - **CRM (`/hq/leads`):** filter by view (open, new, follow-ups due, closed, spam, all), brand, or individual stage; punctuation-tolerant phone/text search; `+ New lead` manual intake; duplicate-aware `Import` (CSV/JSON with preview); `Export CSV`; editable contact/property/pipeline fields; outreach logs that automatically record first contact; and deep-linkable lead URLs (`/hq?lead=<id>`).
 - **Partners & ROI (`/hq/partners`):** manage referral partner slugs (`callharbison.com/family?ref=<slug>`) and monthly ad spend / CPL / ROAS.
-- **Website stats (`/hq/stats/call-harbison`):** first-party traffic, sources, devices, pages and the lead funnel, kept on the server. A Harbison Standard tab appears only when `CRM_INGEST_SECRET` connects the shared collector.
-- **Setup:** set `HQ_PASSWORD` (long and unique) in `/etc/call-harbison.env` and restart the site. Changing the password signs everyone out.
+- **Website stats (`/hq/stats/call-harbison`):** the site's own statistics, kept on the server, in six sections: Overview; Pages (per page: views, time, how far it was read, leads); Form (where people stop, step by step); Sources (leads per 100 visits for each way in, campaigns, landing pages); Visitors (new and returning, visits before a lead, language, time zone, ZIP codes); Speed and problems. A lead's record also shows how that person found the site and what they read. No IP address, browser fingerprint or typed text is recorded (see the privacy page). A Harbison Standard tab appears only when `CRM_INGEST_SECRET` connects the shared collector.
+- **Setup:** set `HQ_PASSWORD` (at least 12 characters) in `/etc/call-harbison.env` and restart the site. Changing the password signs everyone out.
 - **Security:** one `/api/hq` handler; signed HttpOnly/Secure/SameSite=Strict session cookie (12 hours), signed with a key kept in the server's state folder; failed-login throttling; writes require the panel's own header; edits are whitelisted and validated; the database has no network port and answers only the site's own process; `/hq` is noindex and blocked in robots.txt.
 - **Try it locally with sample data:** `npm run dev -- --mock`, open http://localhost:3000/hq, password `demo`.
 
 ## AI assistant connection (MCP) — `/api/mcp`
 
 Read-only access for Nathanael's Grok assistant to leads, the pipeline and site statistics: six tools, none of which can change, send or delete anything. Off (404) until `MCP_TOKEN` (32+ characters) is set in `/etc/call-harbison.env`. Contact details stay out of replies unless `MCP_CONTACT_DETAILS=on`. Check a deployment with `MCP_TOKEN=… node scripts/mcp-check.mjs https://www.callharbison.com/api/mcp`. It has been tested against this repository's own client, not yet against Grok itself. See [docs/MCP.md](docs/MCP.md).
+
+## "Ask a question": the chat assistant for visitors
+
+A chat window on the public pages, off unless `ASSISTANT=on`. Any chat-completions API can power it (address, key and model name in the settings file); with none set, it answers from the site's own text by search. In chat mode the model has no tool and no data beyond public website text, every reply is checked before it is shown (no price, timeframe or promise that the site does not make, no legal advice, no outside link), a second request judges it against the site's own answers, and anything that fails is replaced by the site's own answer or a hand-off to Nathanael. Nothing typed is stored. No real model has been called from this repository: run `scripts/assistant-redteam.mjs` with the real key before turning chat on in public, and have a broker or attorney read sample conversations. See [docs/ASSISTANT.md](docs/ASSISTANT.md).
 
 ## Spanish version — `/es`
 
