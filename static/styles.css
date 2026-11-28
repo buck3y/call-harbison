@@ -152,6 +152,14 @@ body[data-page-type="home"] .site-header .header-cta:hover,body[data-page-type="
 .about-head .headshot,.contact-head .cc-head img{width:128px;height:128px;border-radius:50%;object-fit:cover;flex:none;box-shadow:0 0 0 3px rgba(255,255,255,.15)}
 .about-head .page-title,.contact-head .cc-name{font-size:clamp(1.9rem,1.5rem + 1.7vw,2.75rem);line-height:1.12;margin:0 0 8px}
 .about-head .about-lead,.contact-head .cc-role{margin:0;font-size:.9375rem;font-weight:400;line-height:1.5;color:var(--on-navy-2)}
+/* About is the one centred page (the user's request, 2026-11-28): the trail, the portrait above the name, the reading
+   column and the closing band share the page's centre line. Paragraphs stay left-aligned inside the column. */
+.about-head .ih-inner{text-align:center}
+.about-head .crumbs ol{justify-content:center}
+.about-head .crumbs li[aria-current]{flex:0 1 auto}
+.about-head .about-hero{flex-direction:column;gap:16px}
+.about-body .container.narrow,.about-body .prose{margin-inline:auto}
+.final-cta-centered .final-cta-grid{flex-direction:column;justify-content:center;text-align:center}
 
 /* Home: navy hero, house photo under a navy fade, one focused column */
 .home-hero{background:var(--navy);color:#fff;position:relative;overflow:hidden}
@@ -895,7 +903,7 @@ html.no-vt.leaving main,html.no-vt.leaving .footer{opacity:0;transition:opacity 
   .hero-chips p{flex:0 0 100%;margin:0}
   .hero-chips button{min-height:44px;font-size:.875rem}
   .hero-chips button:not(:last-child)::after{margin-right:6px}
-  .about-head .about-hero,.contact-head .cc-head{flex-direction:column;align-items:flex-start;gap:16px}
+  .contact-head .cc-head{flex-direction:column;align-items:flex-start;gap:16px}
   .about-head .headshot,.contact-head .cc-head img{width:96px;height:96px}
   .btn-ghost-dark{margin:8px 0 0}
   .clause-list div{grid-template-columns:1fr;gap:4px}

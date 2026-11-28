@@ -417,7 +417,8 @@ const faqList = (list) => `<div class="faq-list">${list
 
 // Pages about listing, comparing or not selling close on both numbers instead of the cash offer.
 const bothNumbers = { heading: 'Want both numbers for your house?', text: 'Send the address and Nathanael will put a cash offer next to a listing estimate.', button: 'Get both numbers' };
-const finalCta = (href = '#lead-form', { heading = 'Want a cash offer on your house?', text = 'Send us the address and we’ll review it.', button = 'Get my cash offer' } = {}) => `<section class="section final-cta">
+// `centered`: the heading, the line and the button in one centred column (the about page is laid out centred).
+const finalCta = (href = '#lead-form', { heading = 'Want a cash offer on your house?', text = 'Send us the address and we’ll review it.', button = 'Get my cash offer', centered = false } = {}) => `<section class="section final-cta${centered ? ' final-cta-centered' : ''}">
   <div class="container final-cta-grid">
     <div><h2>${heading}</h2><p>${text} You can also call or text <a class="link" href="tel:${site.phoneHref}">${esc(site.phone)}</a>.</p></div>
     <a class="btn btn-gold big" href="${href}" data-cta="final">${button}</a>
@@ -755,7 +756,7 @@ export function aboutPage() {
     </div>
   </div>
 </section>
-<section class="section cream">
+<section class="section cream about-body">
   <div class="container narrow">
     <article class="prose">
       ${answerBox(`${esc(site.agent)} is a California-licensed REALTOR® (DRE #${esc(site.dre)}) with ${esc(site.brokerage)} who leads ${esc(site.name)}. He helps Kern County property owners sell as-is, list, renovate, or develop, and lays those options side by side before anyone commits.`, 'Who is Nathanael Harbison?')}
@@ -768,7 +769,7 @@ export function aboutPage() {
     </article>
   </div>
 </section>
-${finalCta('/#lead-form')}`
+${finalCta('/#lead-form', { centered: true })}`
   );
 }
 
