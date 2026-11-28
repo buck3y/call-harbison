@@ -1453,9 +1453,20 @@ export function privacyPage() {
     <p>${esc(site.name)} (“we,” “us”) respects your privacy. This policy explains what information we collect through this website and how we use it.</p>
     <h2 class="prose-h">Information we collect</h2>
     <p>When you submit a form, we collect the information you provide, such as your name, phone number, email address, property address, and details about your situation. ${technical}</p>
-    <p>Our own website statistics record the pages you view, how long each page is in active use, how you arrived (directly, from a search engine, from social media or from another site, and that site’s name), your type of device, browser and operating system, and whether you started a form, sent a request, or used a call or text link. They are kept separately from your form details.</p>
+    <p>Our own website statistics record the pages you view and, for each visit:</p>
+    <ul>
+      <li>how long each page is in active use, and how far down it was read</li>
+      <li>how you arrived: directly, from a search engine, from social media or from another site, and that site’s name; the campaign labels in the link you followed; and whether that link carried an advertising click code (only that it did, never the code)</li>
+      <li>your type of device, browser and operating system, and your browser’s language and time zone</li>
+      <li>whether this browser has visited before, and roughly how long ago it first did</li>
+      <li>${askOn() ? 'the steps of a form you completed, the site’s tools you used and the call, text and email links you tapped, by name, and whether you used the “Ask a question” assistant (never what you asked)' : 'the steps of a form you completed, and the site’s tools and the call, text and email links you used, by name'}</li>
+      <li>the ZIP code, if you enter one in the address bar or the first step of the form</li>
+      <li>how quickly each page loaded, and how many script errors it had</li>
+    </ul>
+    <p>They record nothing else you type. They are kept separately from your form details, except that when you send a form, a summary of that visit is kept with your request: how you arrived, the pages you read in order and for how long, and the tools you used.</p>
     ${site.vercelInsights ? '<p>Because this site is hosted on Vercel, the statistics may also include the approximate city, region and country your connection comes from, as Vercel reports it.</p>' : ''}
-    <p>A random visit number is kept in your browser’s session storage, not in a cookie, and is replaced after 30 minutes without activity. Raw IP addresses are not retained. Daily visitor hashes rotate, and browser Do Not Track and Global Privacy Control choices are honored for this first-party tracking.</p>
+    <p>A random visit number is kept in your browser’s session storage, not in a cookie, and is replaced after 30 minutes without activity; the summary of your visit waits there too, until you close the tab. To tell a first visit from a return, your browser keeps its own count of visits and the date of the first one in its local storage, and sends only a range, such as “second visit” or “first visit 8 to 30 days ago”: nothing that could link one visit to another. The statistics do not keep IP addresses. Daily visitor hashes rotate, and browser Do Not Track and Global Privacy Control choices are honored for this first-party tracking.</p>
+    <p>Two server logs do keep internet addresses. The web server’s access log keeps a line for each request for up to 30 days: the time, the page or file asked for without anything after a “?”, the result, and the headers your browser sent (such as its type and language) except cookies, sign-in details and the page you came from, with your IP address cut to its network (the last part removed). The site’s security log records the IP address (for an IPv6 address, its network) behind every sign-in to the private admin area, successful or not, and behind refused attempts to use the site’s private connections; and when forms sent from other websites go over their limit, it records the address of the one that did.</p>
     <p><button type="button" class="btn btn-ghost" data-analytics-optout>Disable first-party analytics in this browser</button></p>
     ${choices}
     ${site.vercelInsights ? '<p>Because this site is hosted on Vercel, Vercel Web Analytics and Speed Insights also measure page views and loading speed. The banner does not turn them off.</p>' : ''}

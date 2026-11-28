@@ -17,6 +17,7 @@ import { alertIntents, takeAckSlot, webhookHeaders } from '../lib/lead-alerts.js
 import { keyFor, PURPOSE } from '../lib/secrets.js';
 import { isCrossSite } from '../lib/request-origin.js';
 import { hqUrl } from '../lib/hq-url.js';
+import { cleanJourney } from '../lib/analytics-store.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const safeFailure = (channel, err) => ({ channel, reason: `${channel} delivery failed`, code: err?.code === 'SUBMISSION_CONFLICT' ? 'SUBMISSION_CONFLICT' : 'DELIVERY_FAILED' });
@@ -169,7 +170,49 @@ export const notificationRecipients = (env) => [...new Set(
 )];
 const emailConfigured = (env) => Boolean(env.RESEND_API_KEY) && notificationRecipients(env).length > 0;
 
-async function sendEmail(lead, env) {
+// ---------- The visit behind a lead (the `journey` the browser sends with the form) ----------
+// Rebuilt by cleanJourney() from fixed lists and patterns; the string as received is never stored. Not kept when the
+// request itself carries Do Not Track or Global Privacy Control (the browser does not send one then either).
+export const journeyFrom = (req, body) => (req?.headers?.dnt === '1' || req?.headers?.['sec-gpc'] === '1' ? null : cleanJourney(body?.journey));
+
+const ARRIVED = { direct: 'directly', search: 'from a search engine', social: 'from social media', referral: 'from another site' };
+const timeText = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`);
+// The two plain lines the new-lead e-mail gains: how they arrived, and what they read.
+export function journeyLines(j) {
+  if (!j) return [];
+  const a = j.arrival || {};
+  let arrived = `How they arrived: ${ARRIVED[a.type] || 'directly'}${a.host ? ` (${a.host})` : ''}`;
+  if (a.source || a.medium || a.campaign) arrived += `, campaign ${[a.source, a.medium, a.campaign].map((v) => v || '(none)').join(' / ')}`;
+  if (a.paid) arrived += ', from an ad click';
+  arrived += `; first page ${j.landing}`;
+  if (j.visit) arrived += `; visit ${j.visit} from this browser${j.sinceFirst && j.visit !== '1' ? `, first one ${j.sinceFirst === '0' ? 'earlier today' : `${j.sinceFirst} days ago`}` : ''}`;
+  const pages = (j.pages || []).map((p) => `${p.path} (${timeText(p.seconds)})`).join(', ');
+  let read = `Pages they read: ${pages || 'none recorded'}`;
+  if (j.tools?.length) read += `; tools used: ${j.tools.join(', ')}`;
+  if (Number.isInteger(j.secondsToSend)) read += `; ${timeText(j.secondsToSend)} from the first page to sending`;
+  return [`${arrived}.`, `${read}.`];
+}
+
+// A separate update after the lead is stored. Any failure (a database without the journey column, a timeout) is
+// one log line naming no value, and the lead and its alerts go on as if there were no journey.
+async function saveJourney(id, journey, env) {
+  if (!journey || !id || !env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return false;
+  try {
+    const res = await fetchWithRetry(`${env.SUPABASE_URL.replace(/\/$/, '')}/rest/v1/leads?${new URLSearchParams({ id: `eq.${id}` })}`, {
+      method: 'PATCH',
+      headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({ journey }),
+    }, { retries: 0, timeoutMs: 5000 });
+    await res.arrayBuffer().catch(() => {}); // read and dropped: an error text can quote a value
+    if (!res.ok) throw Object.assign(new Error('update refused'), { status: res.status });
+    return true;
+  } catch (err) {
+    console.warn(`[leads] the visit summary was not saved with lead ${id} (${err?.status ? `status ${err.status}` : err?.name || 'error'}); the lead itself is stored`);
+    return false;
+  }
+}
+
+async function sendEmail(lead, env, journey = null) {
   const rows = [...Object.entries(lead), ...(wantsSpanish(lead) ? [['language', 'Spanish: please reply in Spanish']] : [])]
     .filter(([k, v]) => v && k !== 'id')
     .map(([k, v]) => `<tr><td style="padding:4px 12px 4px 0;color:#62717a">${escapeHtml(k)}</td><td style="padding:4px 0"><strong>${escapeHtml(v)}</strong></td></tr>`)
@@ -183,7 +226,7 @@ async function sendEmail(lead, env) {
       to: notificationRecipients(env),
       reply_to: lead.email || undefined,
       subject: `New ${lead.form_type === 'family_transition' ? 'family property' : 'property'} lead [${lead.channel}]${wantsSpanish(lead) ? ' [ES]' : ''}: ${lead.address || lead.situation}`,
-      html: `<h2 style="font-family:Georgia,serif;color:#031f2b">New property lead</h2><table>${rows}</table><p><a href="tel:${escapeHtml(lead.phone)}">Call ${escapeHtml(lead.name)}</a>${hqLink}</p>`,
+      html: `<h2 style="font-family:Georgia,serif;color:#031f2b">New property lead</h2><table>${rows}</table>${journeyLines(journey).map((line) => `<p>${escapeHtml(line)}</p>`).join('')}<p><a href="tel:${escapeHtml(lead.phone)}">Call ${escapeHtml(lead.name)}</a>${hqLink}</p>`,
     }),
   });
   if (!res.ok) throw new Error(`Resend ${res.status}: ${await res.text()}`);
@@ -273,7 +316,9 @@ async function postWebhook(lead, env) {
   if (!res.ok) throw new Error(`Webhook ${res.status}`);
 }
 
-export async function deliver(lead, env = process.env) {
+// `journey`: the visit summary from journeyFrom(), or null. It is never part of the stored lead's insert: it is
+// written afterwards by saveJourney(), whose failure costs neither the lead nor an alert.
+export async function deliver(lead, env = process.env, { journey = null } = {}) {
   if (env.SELLER_OPERATIONS_ENABLED === 'true') lead = { ...lead, notification_mode: 'durable' };
   const crmConfigured = Boolean(env.SUPABASE_URL || env.SUPABASE_SERVICE_ROLE_KEY);
   const delivered = [];
@@ -291,6 +336,7 @@ export async function deliver(lead, env = process.env) {
       console.error('[leads] storage failed', { id: lead.id, code: failure.code });
       return { ok: false, delivered, failures: [failure] };
     }
+    await saveJourney(lead.id, journey, env); // never throws
   }
   // The DB trigger commits the alert job atomically with the inquiry.
   if (env.SELLER_OPERATIONS_ENABLED === 'true') {
@@ -298,7 +344,7 @@ export async function deliver(lead, env = process.env) {
     return { ok: true, delivered, failures, notification: 'queued' };
   }
   const tasks = [];
-  if (emailConfigured(env)) tasks.push(['email', sendEmail(lead, env)]);
+  if (emailConfigured(env)) tasks.push(['email', sendEmail(lead, env, journey)]);
   if (env.LEAD_WEBHOOK_URL) tasks.push(['webhook', postWebhook(lead, env)]);
   // A customer acknowledgment must never precede successful durable storage.
   if (delivered.includes('supabase') && env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_FROM) tasks.push(['sms', textLeadAndTeam(lead, env)]);
@@ -436,10 +482,11 @@ export default async function handler(req, res, env = process.env, phase = COMMA
     try { body = JSON.parse(body); } catch { body = {}; }
   }
   body = body && typeof body === 'object' ? body : {};
+  const journey = journeyFrom(req, body);
 
   // Marked commands and recovery never fall through to legacy sends, including rollback.
   if (body.kind === 'command_status' || body.reliability_version !== undefined || phase !== 'preactivation' || env.LEAD_RELIABILITY_ENABLED === 'true') {
-    return reliableRequest(body, res, env, phase);
+    return reliableRequest(body, res, env, phase, journey);
   }
 
   // Honeypot: bots fill the hidden "company" field. Pretend success so they learn nothing.
@@ -477,7 +524,7 @@ export default async function handler(req, res, env = process.env, phase = COMMA
   // Stable browser retries require the atomic database path, not email/webhook-only delivery.
   if (body.submission_id && (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY)) return res.status(502).json({ ok: false, error: 'We could not save your request. Please call us instead.', code: 'STORAGE_UNAVAILABLE' });
   lead.id = body.submission_id || randomUUID();
-  const result = await deliver(lead, env);
+  const result = await deliver(lead, env, { journey });
   if (!result.ok && result.failures?.[0]?.code === 'SUBMISSION_CONFLICT') return res.status(409).json({ ok: false, error: es ? 'Ya recibimos una solicitud con esta referencia. Llámenos para actualizarla.' : 'A request with this reference was already received. Please call us to update it.', code: 'SUBMISSION_CONFLICT' });
   if (!result.ok) return res.status(502).json({ ok: false, error: es ? 'No pudimos enviar su solicitud. Por favor, llámenos.' : 'We could not send your request. Please call us instead.', code: result.failures?.[0]?.code || 'DELIVERY_FAILED' });
   return res.status(200).json({
@@ -489,7 +536,7 @@ export default async function handler(req, res, env = process.env, phase = COMMA
 }
 
 // Capability-authenticated public command protocol. All outbound work is a SQL intent.
-async function reliableRequest(body, res, env, phase) {
+async function reliableRequest(body, res, env, phase, journey = null) {
  const reply=(status,data)=>res.status(status).json(data);
  if(Buffer.byteLength(JSON.stringify(body))>40000)return reply(413,{ok:false,error:'Request too large.',state:'unresolved'});
  const statusRequest=body.kind==='command_status';
@@ -531,6 +578,9 @@ async function reliableRequest(body, res, env, phase) {
   const alerts=alertIntents(lead,env,{details:kind==='details',recipients:notificationRecipients(env),ack:ACK_SMS[wantsSpanish(lead)?'es':'en'],spanish:wantsSpanish(lead)});
   const outcome=confirmedCommand(await rpc('lead_command_execute',{request_id,owner_hash,kind,lead_id,intent,alerts,allow_new:phase==='protocol'&&env.LEAD_RELIABILITY_ENABLED==='true'&&env.SELLER_OPERATIONS_ENABLED!=='true'}),lead_id);
   if(outcome.state!=='committed')return reply(409,{ok:false,state:outcome.state,code:outcome.result?.code||'ABORTED',error:'This command was not applied. Please review the current inquiry before starting a new request.'});
+  // The visit summary, after the committed inquiry and outside it (saveJourney never throws). Its alerts were
+  // built above by lib/lead-alerts.js, which does not carry the summary lines.
+  if(kind==='inquiry'&&outcome.replayed!==true)await saveJourney(lead_id,journey,env);
   return reply(200,{ok:true,state:'committed',duplicate:outcome.replayed===true,...publicResult(outcome.result)});
  }catch(error){
   const status=error.code==='42501'?403:error.code==='23505'||error.code==='40001'?409:503;

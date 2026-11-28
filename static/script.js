@@ -7,6 +7,7 @@ document.addEventListener('click', (e) => {
   const pick = e.target.closest('[data-lang-pref]');
   if (!pick) return;
   try { localStorage.setItem('hbh-lang', pick.dataset.langPref); } catch {}
+  track('language_switch');
 });
 
 // Mobile menu
@@ -117,6 +118,8 @@ const openFaq = () => {
 };
 window.addEventListener('hashchange', openFaq);
 openFaq();
+// An opened question is counted by the event's name only, never which question. "toggle" does not bubble.
+document.addEventListener('toggle', (e) => { if (e.target?.open && e.target.classList?.contains('faq')) track('faq_open'); }, true);
 
 // ---------- Click-to-load video ----------
 document.querySelectorAll('button[data-yt]').forEach((b) => {
@@ -312,6 +315,10 @@ document.querySelectorAll('form[data-lead-form]').forEach((form) => {
     data.source = location.pathname;
     data.language = spanish ? 'es' : 'en';
     Object.assign(data, attribution());
+    // A summary of this visit from static/analytics.js (pages, times, tools: never a field value). There is none
+    // where the statistics may not record: Do Not Track, Global Privacy Control, the opt-out, a declined banner.
+    const journey = typeof window.HBHJourney === 'function' ? window.HBHJourney() : '';
+    if (journey) data.journey = journey;
     // Options form: split fields → the combined values the CRM and alerts use.
     if (data.street !== undefined) data.address = [data.street, data.city, `${data.state || 'CA'} ${data.zip || ''}`.trim()].map((s) => (s || '').trim()).filter(Boolean).join(', ');
     if (data.first_name !== undefined) data.name = `${data.first_name || ''} ${data.last_name || ''}`.trim();
@@ -534,6 +541,9 @@ document.querySelectorAll('form[data-hero-address]').forEach((bar) => {
       return;
     }
     msg?.remove();
+    // A Kern County ZIP for the site statistics: straight to the dataLayer, not through track(), so it is not also
+    // handed to gtag.
+    if (z) window.dataLayer?.push({ event: 'address_started', zip: z.slice(0, 5) });
     const card = document.getElementById('lead-form');
     const form = card?.querySelector('form[data-steps]');
     if (!form) {
@@ -1124,6 +1134,10 @@ document.querySelectorAll('form[data-tool="paperwork"]').forEach((form) => {
   };
   form.addEventListener('change', render);
   out.addEventListener('change', render);
+  let used = false;
+  const use = () => { if (!used) { used = true; track('cta_click', { cta: 'checklist_used' }); } };
+  form.addEventListener('change', use);
+  out.addEventListener('change', use);
   out.querySelector('[data-print]')?.addEventListener('click', () => print());
   render();
 });
@@ -1135,11 +1149,14 @@ document.querySelectorAll('[data-print-page]').forEach((button) => button.addEve
 
 // ---------- Stepped forms: the address step stops on a ZIP outside Kern County ----------
 document.querySelectorAll('form[data-steps]').forEach((form) => {
+  let zipNoted = false;
   const guard = (e) => {
     const step = form.querySelector('.fstep:not([hidden])');
     const zip = step?.querySelector('[name=zip]');
     if (!zip) return;
     const z = zip.value.trim();
+    // A Kern County ZIP on the address step, for the site statistics (dataLayer only, as in the address bar).
+    if (!zipNoted && /^\d{5}(-\d{4})?$/.test(z) && inServiceArea(z)) { zipNoted = true; window.dataLayer?.push({ event: 'address_started', zip: z.slice(0, 5) }); }
     if (!/^\d{5}(-\d{4})?$/.test(z) || inServiceArea(z)) return; // format errors are handled by the form itself
     e.preventDefault();
     e.stopImmediatePropagation();

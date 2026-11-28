@@ -107,7 +107,7 @@ ufw allow OpenSSH && ufw allow 80,443/tcp && ufw enable
 ```
 
 The first start creates the database in `/var/lib/call-harbison/db` and sets up its tables, which takes a few
-seconds. `journalctl -u call-harbison -n 20` then shows `[db] applied 9 schema file(s)` and `Database: …`.
+seconds. `journalctl -u call-harbison -n 20` then shows `[db] applied 10 schema file(s)` (one more for each database change added since) and `Database: …`.
 
 **7. Point the domain at the server.** Add A records (and AAAA if the server has IPv6) for `callharbison.com` and
 `www.callharbison.com`. Caddy gets its certificates by itself once the names resolve to this server. Until then the

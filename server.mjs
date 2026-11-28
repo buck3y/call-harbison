@@ -14,7 +14,7 @@ import intakeHandler from './api/intake.js';
 import trackHandler from './api/track.js';
 import mcpHandler from './api/mcp.js';
 import assistantHandler, { assistantStatus } from './api/assistant.js';
-import { flushAnalytics } from './lib/analytics-store.js';
+import { flushAnalytics, noteNotFound } from './lib/analytics-store.js';
 import { closeLocalDatabase, databaseMode, openLocalDatabase, startDailyBackups, useDatabase } from './lib/local-database.js';
 import { applyPublicPolicy } from './lib/csp.js';
 import { hostName, hqHost } from './lib/hq-url.js';
@@ -303,7 +303,13 @@ export function createHandler({
     const hit = await findFile(distRoot, route);
     // On HQ's host a name like /x.css could still resolve to x.css.html: only the file types HQ uses go out.
     if (filesOnly && hit && !HQ_HOST_FILES.has(extname(hit.file).toLowerCase())) return notFound(req, res, { bare: true });
-    if (!hit) return notFound(req, res, { bare: onHqHost });
+    if (!hit) {
+      // A page (no file extension, or .html) that does not exist: its path, for the site statistics' "not found"
+      // list. Kept in memory a few minutes; it is counted only when the visitor's own browser reports the page view,
+      // so the opt-outs apply (lib/analytics-store.js noteNotFound). Files, /api and HQ's host are left out.
+      if (!onHqHost && req.method === 'GET' && ['', '.html'].includes(extname(route).toLowerCase())) noteNotFound(pathname);
+      return notFound(req, res, { bare: onHqHost });
+    }
     const etag = `W/"${hit.info.size.toString(16)}-${Math.floor(hit.info.mtimeMs).toString(16)}"`;
     res.setHeader('Content-Type', TYPES[extname(hit.file).toLowerCase()] || 'application/octet-stream');
     res.setHeader('ETag', etag);

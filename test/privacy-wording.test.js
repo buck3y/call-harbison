@@ -22,12 +22,27 @@ const render = (env) => JSON.parse(execFileSync(process.execPath, ['--input-type
 }).toString());
 
 const main = (html) => html.slice(html.indexOf('<main'), html.indexOf('</main>'));
+// What lib/analytics-store.js, static/analytics.js, api/leads.js (the visit kept with a request), deploy/Caddyfile
+// (the access log) and the [security] lines of api/hq.js, api/mcp.js, api/intake.js and api/leads.js do. "Raw IP
+// addresses are not retained" was true of the statistics but not of those two logs, so it now names the statistics.
 const firstParty = [
   /Our own website statistics record the pages you view/,
-  /Raw IP addresses are not retained\./,
+  /how far down it was read/,
+  /the campaign labels in the link you followed; and whether that link carried an advertising click code \(only that it did, never the code\)/,
+  /your browser’s language and time zone/,
+  /whether this browser has visited before/,
+  /the ZIP code, if you enter one/,
+  /how quickly each page loaded, and how many script errors it had/,
+  /when you send a form, a summary of that visit is kept with your request/,
+  /your browser keeps its own count of visits and the date of the first one in its local storage, and sends only a range/,
+  /The statistics do not keep IP addresses\./,
+  /The web server’s access log keeps a line for each request for up to 30 days/,
+  /with your IP address cut to its network \(the last part removed\)/,
+  /The site’s security log records the IP address/,
   /Daily visitor hashes rotate, and browser Do Not Track and Global Privacy Control choices are honored for this first-party tracking\./,
   /data-analytics-optout/,
 ];
+const retired = [/Raw IP addresses are not retained/, /They are kept separately from your form details\.</];
 
 test('Vercel build (built-in IDs): the privacy page names the tools that load after consent', () => {
   const { html, missing } = render({ VERCEL: '1' });
@@ -36,6 +51,7 @@ test('Vercel build (built-in IDs): the privacy page names the tools that load af
   assert.match(main(html), /<li>Metricool<\/li>/);
   assert.match(main(html), /They load only if you accept\./);
   for (const re of firstParty) assert.match(html, re);
+  for (const re of retired) assert.doesNotMatch(html, re);
   assert.deepEqual(missing, [], 'every sentence has Spanish');
 });
 
@@ -47,6 +63,7 @@ test('no IDs (the server default, or ANALYTICS_DEFAULTS=off): no third-party tra
     assert.doesNotMatch(main(html), /through cookies/);
     assert.match(main(html), /this site uses no third-party analytics or advertising tools\./i);
     for (const re of firstParty) assert.match(html, re);
+    for (const re of retired) assert.doesNotMatch(html, re);
     assert.deepEqual(missing, [], 'every sentence has Spanish');
     if (!env.VERCEL || env.VERCEL_INSIGHTS === 'off') assert.doesNotMatch(main(html), /Vercel/);
     else assert.match(main(html), /Vercel Web Analytics and Speed Insights/);

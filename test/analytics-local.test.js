@@ -80,6 +80,61 @@ test('/api/track in local mode records here, needs no shared secret, and keeps t
   } finally { globalThis.fetch = original; ctx.done(); }
 });
 
+test('/api/track passes each detailed field only from its list, and nothing at all under Do Not Track or GPC', async () => {
+  const original = globalThis.fetch;
+  const ctx = localStore();
+  noNetwork();
+  try {
+    const sid = randomUUID();
+    const pageToken = randomUUID();
+    const start = await post({ sid, type: 'start', path: '/', referrerType: 'search', referrerHost: 'www.bing.com', utm: { source: 'Bing', medium: 'cpc', campaign: 'Jane Doe' }, paid: true, lang: 'es', tz: 'America/Los_Angeles', visit: '6+', sinceFirst: '31+', gclid: 'ClickCanaryValue' }, ctx.env);
+    assert.equal(start.statusCode, 200);
+    await post({ sid, type: 'pageview', path: '/', pageToken }, ctx.env);
+    const beat = await post({ sid, type: 'heartbeat', path: '/', pageToken, durationSeconds: 20, scroll: 75, errors: 2, speed: { lcp: 1900, inp: 90, cls: 5 }, events: [
+      { name: 'form_view' }, { name: 'tool', value: 'net_sheet_print' }, { name: 'address_started', value: '93301' }, { name: 'address_started', value: '10001' },
+      { name: 'phone', value: 'hero' }, { name: 'form_error', value: 'Jane Doe' }, { name: 'name', value: 'Jane Doe' },
+    ] }, ctx.env);
+    assert.equal(beat.statusCode, 200, 'an invalid detail is dropped, not refused');
+    const a = ctx.store.query({ days: 1 });
+    assert.deepEqual(a.campaigns, [{ key: 'bing / cpc / (none)', value: 1 }]);
+    assert.equal(a.paidSessions, 1);
+    assert.deepEqual(a.languages, [{ key: 'es', value: 1 }]);
+    assert.deepEqual(a.returning.visits['6+'], 1);
+    assert.deepEqual(a.tools, [{ key: 'net_sheet_print', value: 1 }]);
+    assert.deepEqual(a.zips, [{ key: '93301', value: 1 }]);
+    assert.deepEqual(a.clicks, [{ kind: 'phone', place: 'hero', value: 1 }]);
+    assert.equal(a.funnel.all.seen, 1);
+    assert.deepEqual(a.funnel.all.errors, { address: 0, situation: 0, contact: 0, consent: 0, submit: 0 });
+    assert.equal(a.pages[0].scroll[75], 1);
+    assert.deepEqual(a.problems.scriptErrors, [{ key: '/', value: 2 }]);
+    assert.equal(a.speed.site.lcp.good, 1);
+
+    // Do Not Track and Global Privacy Control: every new field with them is refused as a whole.
+    for (const headers of [{ dnt: '1' }, { 'sec-gpc': '1' }]) {
+      const other = randomUUID();
+      const token = randomUUID();
+      for (const body of [
+        { sid: other, type: 'start', path: '/contact', referrerType: 'direct', utm: { source: 'dntcanary' }, lang: 'fr', tz: 'Europe/Paris', visit: '2' },
+        { sid: other, type: 'pageview', path: '/contact', pageToken: token },
+        { sid: other, type: 'heartbeat', path: '/contact', pageToken: token, durationSeconds: 9, scroll: 100, errors: 1, speed: { lcp: 9000 }, events: [{ name: 'tool', value: 'deadlines' }, { name: 'address_started', value: '93309' }] },
+        { sid, type: 'heartbeat', path: '/', pageToken, durationSeconds: 25, events: [{ name: 'tool', value: 'estimator' }] },
+      ]) {
+        const res = await post(body, ctx.env, headers);
+        assert.equal(res.statusCode, 202);
+        assert.deepEqual(res.body, { ok: true, stored: false });
+      }
+    }
+    const b = ctx.store.query({ days: 1 });
+    assert.equal(b.totals.sessions, 1);
+    assert.deepEqual(b.tools, a.tools);
+    assert.deepEqual(b.zips, a.zips);
+    assert.deepEqual(b.languages, a.languages);
+    ctx.store.flush();
+    const disk = filesUnder(ctx.dir).map((f) => readFileSync(f, 'utf8')).join('\n');
+    for (const s of ['Jane', 'ClickCanaryValue', '10001', 'dntcanary', 'Europe/Paris', 'deadlines', 'estimator']) assert.ok(!disk.includes(s), s);
+  } finally { globalThis.fetch = original; ctx.done(); }
+});
+
 test('/api/track: a store that cannot be written fails visibly; forwarding mode never forwards funnel events', async () => {
   const original = globalThis.fetch;
   const dir = mkdtempSync(join(tmpdir(), 'hbh-analytics-broken-'));
@@ -122,7 +177,11 @@ test('HQ analytics in local mode answers in the panel contract from the local st
     assert.equal(res.body.ok, true);
     assert.equal(res.body.site, 'call_harbison');
     const a = res.body.analytics;
-    assert.deepEqual(Object.keys(a).sort(), ['browsers', 'campaigns', 'cities', 'countries', 'daily', 'devices', 'entryPages', 'events', 'exitPages', 'generatedAt', 'hourly', 'operatingSystems', 'previous', 'range', 'referrerHosts', 'referrers', 'regions', 'site', 'source', 'timezone', 'topPages', 'totals'].sort());
+    // Every key the panel read before, and the detailed ones (the contract at the top of lib/analytics-store.js).
+    assert.deepEqual(Object.keys(a).sort(), [
+      'browsers', 'campaigns', 'cities', 'countries', 'daily', 'devices', 'entryPages', 'events', 'exitPages', 'generatedAt', 'hourly', 'operatingSystems', 'previous', 'range', 'referrerHosts', 'referrers', 'regions', 'site', 'source', 'timezone', 'topPages', 'totals',
+      'actions', 'choices', 'clicks', 'funnel', 'languages', 'pages', 'paidSessions', 'problems', 'returning', 'sourceLanding', 'speed', 'timezones', 'tools', 'zips',
+    ].sort());
     assert.deepEqual(Object.keys(a.totals).sort(), ['avgDurationSeconds', 'medianDurationSeconds', 'pageViews', 'pagesPerSession', 'sessions', 'totalDurationSeconds', 'uniqueVisitors'].sort());
     assert.equal(a.source, 'local');
     assert.equal(a.timezone, 'America/Los_Angeles');

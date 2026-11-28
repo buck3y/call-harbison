@@ -3,7 +3,7 @@
 // event is forwarded to the shared collector at Harbison Standard instead.
 import { createHmac } from 'node:crypto';
 import { cleanForLog, clientIp, createRateLimiter } from '../lib/request-ip.js';
-import { EVENT_NAMES, getAnalyticsStore, isLocalAnalytics } from '../lib/analytics-store.js';
+import { EVENT_NAMES, cleanReport, getAnalyticsStore, isLocalAnalytics } from '../lib/analytics-store.js';
 import { isCrossSite } from '../lib/request-origin.js';
 
 // Lines an outsider can cause are capped, so the log cannot be flooded: 30 per 10 minutes each.
@@ -56,10 +56,12 @@ export function cspLine(report) {
 }
 
 // Only the checked fields go to the store, which reduces the address and user agent to a hash and three categories.
+// The detailed fields (campaign labels, language, time zone, visit buckets, scroll, errors, speed, batched events)
+// pass only as cleanReport() leaves them: each from its fixed list or pattern, anything else dropped without an error.
 function recordLocally(req, res, env, body, path) {
   try {
     const { stored } = getAnalyticsStore(env).record(
-      { sid: body.sid, type: body.type, path, pageToken: body.pageToken, durationSeconds: body.durationSeconds, referrerType: body.referrerType, referrerHost: body.referrerHost, name: body.name },
+      { sid: body.sid, type: body.type, path, pageToken: body.pageToken, durationSeconds: body.durationSeconds, referrerType: body.referrerType, referrerHost: body.referrerHost, name: body.name, ...cleanReport(body) },
       { ip: clientIp(req), userAgent: req.headers?.['user-agent'] },
     );
     return res.status(stored ? 200 : 202).json({ ok: true, stored });

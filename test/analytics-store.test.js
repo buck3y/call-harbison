@@ -203,7 +203,12 @@ test('a finished day is compacted to counters; its sessions and visitor hashes a
     assert.equal(summary.visitors, 2);
     assert.equal(summary.pageViews, 3);
     assert.deepEqual(summary.events, { formStarts: 1, leads: 1, callClicks: 0, textClicks: 0 });
-    assert.deepEqual(Object.keys(summary).sort(), ['browsers', 'day', 'devices', 'durationSeconds', 'durations', 'entryPages', 'events', 'exitPages', 'hours', 'operatingSystems', 'pageViews', 'pages', 'referrerHosts', 'referrers', 'sessions', 'version', 'visitors'].sort());
+    // Format 2: the format-1 counters, then the detailed ones (test/analytics-detail.test.js).
+    assert.deepEqual(Object.keys(summary).sort(), [
+      'browsers', 'day', 'devices', 'durationSeconds', 'durations', 'entryPages', 'events', 'exitPages', 'hours', 'operatingSystems', 'pageViews', 'pages', 'referrerHosts', 'referrers', 'sessions', 'version', 'visitors',
+      'actions', 'campaigns', 'clicks', 'funnel', 'languages', 'notFound', 'pageStats', 'paidSessions', 'returning', 'routes', 'scriptErrors', 'situations', 'sourceLanding', 'speed', 'timezones', 'tools', 'zips',
+    ].sort());
+    assert.equal(summary.version, 2);
     for (const secret of [...first, ...hashes]) assert.ok(!everything(ctx.dir).includes(secret), `${secret} is gone from the folder`);
     ctx.store.flush();
     const live2 = JSON.parse(readFileSync(join(ctx.dir, 'live.json'), 'utf8'));
@@ -248,7 +253,7 @@ test('a restart loses nothing that was flushed, continues open sessions, and com
   } finally { ctx.done(); }
 });
 
-test('privacy: no IP address, user agent, query string, title or form field reaches the disk', () => {
+test('privacy: no IP address, user agent, query string, title, form field, click identifier or journey reaches the disk', () => {
   const ctx = setup({ secret: '' }); // no ANALYTICS_SECRET: a random one is created and kept with mode 0600
   try {
     const ip = '203.0.113.77';
@@ -257,13 +262,23 @@ test('privacy: no IP address, user agent, query string, title or form field reac
     const sids = [randomUUID(), randomUUID()];
     for (const sid of sids) {
       const pageToken = randomUUID();
-      const extra = { title: 'Private page title', name: 'Jane Doe', email: 'jane@example.com', phone: '6615550100', address: '12 Synthetic Rd', utm_source: 'secretcampaign' };
+      const journey = JSON.stringify({ landing: '/contact', title: 'Private page title', name: 'Jane Doe', pages: [{ path: '/contact', seconds: 4 }], journeyCanary: 'JourneyRawString' });
+      const extra = {
+        title: 'Private page title', name: 'Jane Doe', email: 'jane@example.com', phone: '6615550100', address: '12 Synthetic Rd', utm_source: 'secretcampaign',
+        // A click identifier, sent every way a page could; and typed values where the new fields go.
+        gclid: 'CjwKCAiAClickCanary', fbclid: 'IwARClickCanary', paid: 'CjwKCAiAClickCanary2',
+        utm: { source: 'jane@example.com', medium: '6615550100x'.repeat(5), campaign: 'Jane Doe' },
+        lang: 'Jane', tz: '12 Synthetic Rd', visit: 'jane@example.com', sinceFirst: '6615550100', scroll: 'Jane Doe', errors: 'jane',
+        speed: { lcp: 'Jane Doe', note: 'Private page title' },
+        events: [{ name: 'form_error', value: 'jane@example.com' }, { name: 'address_started', value: '12 Synthetic Rd' }, { name: 'situation', value: 'Jane Doe' }, { name: 'tool', value: '6615550100' }, { name: 'Jane Doe' }],
+        journey,
+      };
       ctx.store.record({ sid, type: 'start', path: '/contact?email=jane%40example.com&phone=6615550100#form', referrerType: 'referral', referrerHost: 'partner.example', ...extra }, client);
       ctx.store.record({ sid, type: 'pageview', path: '/contact?email=jane%40example.com&phone=6615550100#form', pageToken, ...extra }, client);
       ctx.store.record({ sid, type: 'heartbeat', path: '/contact?q=1', pageToken, durationSeconds: 12, ...extra }, client);
       ctx.store.record({ sid, type: 'event', name: 'generate_lead', path: '/contact?email=x', ...extra }, client);
     }
-    const forbidden = [ip, ua, 'PrivacyCanary', 'Mozilla', 'X11', 'email=', 'jane', 'Jane Doe', '6615550100', 'Synthetic Rd', 'Private page title', 'secretcampaign', '?', '#form'];
+    const forbidden = [ip, ua, 'PrivacyCanary', 'Mozilla', 'X11', 'email=', 'jane', 'Jane Doe', '6615550100', 'Synthetic Rd', 'Private page title', 'secretcampaign', '?', '#form', 'ClickCanary', 'CjwKCAiA', 'JourneyRawString', 'journey'];
     const check = (when) => { const text = everything(ctx.dir); for (const s of forbidden) assert.ok(!text.includes(s), `${when}: "${s}" must not be on disk`); };
     ctx.store.flush();
     check('during the day');
