@@ -1,25 +1,36 @@
-// POST /api/assistant: "Ask a question". The visitor's question is matched to answers that are already on this website
-// (lib/assistant/), and the reply carries only those answers, as the website wrote them:
-//   request  { message, history: [{ q, ids }] (at most 6), lang: "en" | "es" }
-//   reply    { ok, answers: [{ id, question, text, url }], handoff }
-// Nothing a model writes reaches the visitor; nothing of the conversation is stored or logged here. The one log line
-// per question is its outcome, how many answers, which path and the time: "[assistant] answered 1 local 4ms".
+// POST /api/assistant: "Ask a question", the chat on the public pages (docs/ASSISTANT.md).
+//   request  { message, lang: "en" | "es", transcript: [{ role, text, ids }], tag }
+//   reply    { ok, parts: [{ text, sources: [{ id, question, url }] }], handoff, turn?, tag?, restarted?, end? }
+// `transcript` and `tag` are the conversation as this server issued it, signed (lib/assistant/transcript.js): after
+// each reply the browser appends its own message exactly as sent and the reply's `turn` ({ text, ids }), and keeps the
+// new `tag`. Nothing the visitor typed is ever sent back. A transcript that does not verify is dropped and the message
+// starts a new conversation (`restarted`). Screened messages, limits and errors are answered without `turn`, so they
+// never become part of what a model is sent later.
+//
+// What reaches the visitor: the website's own answers, its fixed replies, or (chat mode) a model reply that passed
+// every check in lib/assistant/chat.js. Never the visitor's own text, never a blocked reply, never why it was blocked.
+// Nothing of the conversation is stored or logged here. One log line per message: outcome, the check that fired if
+// any, how many answers, the path and the time: "[assistant] replied model 912ms", "[assistant] blocked money local
+// 412ms", "[assistant] screened persona local 1ms".
 //
 // Who may call it: POST, a JSON body, from a page of this site (a form-encoded body, or Sec-Fetch-Site: cross-site, or
-// an Origin whose host is not this request's Host, is refused). Per address 6 questions a minute and 60 a day; the
-// model at most ASSISTANT_DAILY_MAX times a day for the whole site (then the search alone answers).
-// Settings: ASSISTANT=on, and optionally ASSISTANT_API_URL, ASSISTANT_API_KEY, ASSISTANT_MODEL, ASSISTANT_PROVIDER_NAME,
-// ASSISTANT_DAILY_MAX (docs/ASSISTANT.md).
+// an Origin whose host is not this request's Host, is refused). Per address 6 messages a minute and 60 a day; three
+// screened messages in ten minutes make that address search-only for ten minutes; a conversation ends after 30
+// visitor messages; the model at most ASSISTANT_DAILY_MAX requests a day for the whole site (then the search alone).
 import { readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { clientIp, createRateLimiter, rateKey } from '../lib/request-ip.js';
 import { INDEX_DIR, INDEX_FILE } from '../lib/assistant/collect.js';
 import { createAssistant, prepareIndex } from '../lib/assistant/service.js';
+import { cleanMessage } from '../lib/assistant/clean.js';
+import { createStrikes, screenReason } from '../lib/assistant/screen.js';
+import { chainTag, MAX_VISITOR_MESSAGES, readTranscript, transcriptKey, visitorMessages } from '../lib/assistant/transcript.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const MAX_BODY = 16 * 1024;
-const EMPTY = Object.freeze({ ok: false, answers: [], handoff: false });
+const MAX_BODY = 160 * 1024; // 30 messages and the replies to them, signed
+const MAX_RAW = 2000; // a message as sent; the browser caps it at 600, and the server cuts the cleaned form at 600
+const EMPTY = Object.freeze({ ok: false, parts: [], handoff: false });
 
 /** A request a browser sent from another website: Sec-Fetch-Site says so, or Origin names another host. */
 export function fromAnotherSite(headers = {}) {
@@ -47,33 +58,41 @@ export function indexReader(dist) {
   };
 }
 
-/**
- * One line for the server log at start: is the assistant on, and will questions go to a model? It names a model that
- * stays off because the privacy page was built without its provider, or with another one.
- */
+/** One line for the server log at start: is the assistant on, in which mode, and if a model stays off, why. */
 export function assistantStatus({ env = process.env, dist = join(ROOT, 'dist') } = {}) {
   if (String(env.ASSISTANT || '').trim().toLowerCase() !== 'on') return '';
   const index = indexReader(dist)();
   if (!index) return '[assistant] on, but the build has no answers: build with ASSISTANT=on';
-  const blocked = createAssistant({ env }).modelBlocked(index);
-  if (!blocked) return `[assistant] on: the search picks candidates and the model at ${createAssistant({ env }).settings.host} chooses among them`;
+  const assistant = createAssistant({ env });
+  const blocked = assistant.modelBlocked(index);
+  const mode = assistant.modeFor(index);
+  if (mode === 'chat') return `[assistant] on, chat mode: the model at ${assistant.settings.host} writes the replies, inside the guardrails${assistant.settings.judge ? ', with a second opinion on each' : ' (ASSISTANT_JUDGE=off: no second opinion)'}`;
+  if (mode === 'answers') {
+    const why = assistant.settings.mode === 'answers' ? '' : index.mode !== 'chat' ? ' (the pages were built for answers mode)' : ' (the build carries no compliance rules: is test/sales-accuracy.test.js there?)';
+    return `[assistant] on, answers mode: the model at ${assistant.settings.host} picks among the website's answers${why}`;
+  }
   return blocked === 'no model configured' ? '[assistant] on: search only' : `[assistant] on: search only, the model stays off because ${blocked}`;
 }
 
+const publicSource = (e) => ({ id: e.id, question: e.kind === 'fixed' ? '' : String(e.question || ''), url: e.url });
+const partsOut = (parts) => parts.map((p) => ({ text: p.text, sources: p.sources.map(publicSource) }));
+
 /**
  * The handler. Everything it depends on can be passed in (tests do): env, the index (or a function returning it),
- * fetch (only ever used to call the configured model), log, now.
+ * fetch (only ever used to call the configured model), log, now, the canary.
  */
-export function createAssistantHandler({ env = process.env, dist = join(ROOT, 'dist'), index, fetch = globalThis.fetch, log = console.log, now = Date.now } = {}) {
+export function createAssistantHandler({ env = process.env, dist = join(ROOT, 'dist'), index, fetch = globalThis.fetch, log = console.log, now = Date.now, canary } = {}) {
   const getIndex = typeof index === 'function' ? index : index ? () => index : indexReader(dist);
-  const assistant = createAssistant({ env, fetch, now });
+  const assistant = createAssistant({ env, fetch, now, ...(canary ? { canary } : {}) });
   const perMinute = createRateLimiter({ max: 6, windowMs: 60_000 });
   const perDay = createRateLimiter({ max: 60, windowMs: 24 * 60 * 60_000 });
+  const strikes = createStrikes();
+  const key = transcriptKey(env);
   let warned = '';
 
   const handler = async function assistantHandler(req, res) {
     const started = now();
-    const line = (outcome, path, count) => log(`[assistant] ${outcome}${count ? ` ${count}` : ''} ${path} ${Math.max(0, now() - started)}ms`);
+    const line = (outcome, path, { count = 0, check = '' } = {}) => log(`[assistant] ${outcome}${check ? ` ${check}` : ''}${count ? ` ${count}` : ''} ${path} ${Math.max(0, now() - started)}ms`);
     res.setHeader('Cache-Control', 'no-store');
     if (String(env.ASSISTANT || '').trim().toLowerCase() !== 'on') return res.status(404).json(EMPTY);
     if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return res.status(405).json(EMPTY); }
@@ -82,58 +101,71 @@ export function createAssistantHandler({ env = process.env, dist = join(ROOT, 'd
     // JSON only: a form on another site's page can post form-encoded or text/plain without any script.
     if (String(headers['content-type'] || '').split(';')[0].trim().toLowerCase() !== 'application/json') return res.status(415).json(EMPTY);
 
-    const key = rateKey(clientIp(req));
-    const minute = perMinute.hit(key, now());
-    const day = perDay.hit(key, now());
+    const address = rateKey(clientIp(req));
+    const minute = perMinute.hit(address, now());
+    const day = perDay.hit(address, now());
     const data = getIndex();
-    if (minute.limited || day.limited) {
-      res.setHeader('Retry-After', minute.limited ? '60' : '3600');
-      const limit = data?.fixed('en', 'x-limit');
-      line('limited', 'local');
-      return res.status(429).json({ ok: false, answers: limit ? [answerOf(limit, req.body)] : [], handoff: true });
-    }
-
     let body = req.body;
     if (typeof body === 'string') {
       if (body.length > MAX_BODY) return res.status(413).json(EMPTY);
-      try { body = JSON.parse(body); } catch { return res.status(400).json(EMPTY); }
+      try { body = JSON.parse(body); } catch { body = null; }
     } else if (body && typeof body === 'object' && JSON.stringify(body).length > MAX_BODY) return res.status(413).json(EMPTY);
-    if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.message !== 'string' || !body.message.trim()) return res.status(400).json(EMPTY);
+    const lang = body && body.lang === 'es' ? 'es' : 'en';
+    const fixedOnly = (id) => { const e = data?.fixed(lang, id); return e ? partsOut([{ text: e.text, sources: [] }]) : []; };
 
+    if (minute.limited || day.limited) {
+      res.setHeader('Retry-After', minute.limited ? '60' : '3600');
+      line('limited', 'local');
+      return res.status(429).json({ ok: false, parts: fixedOnly('x-limit'), handoff: true });
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.message !== 'string' || body.message.length > MAX_RAW) return res.status(400).json(EMPTY);
+    // The message as the browser sent it is what gets signed (the browser stores exactly that, so nothing typed is ever
+    // sent back); the cleaned form is what everything else uses.
+    const sent = body.message;
+    const message = cleanMessage(sent);
+    if (!message) return res.status(400).json(EMPTY);
     if (!data) {
       line('unavailable', 'local');
-      return res.status(200).json({ ok: false, answers: [], handoff: true });
+      return res.status(200).json({ ok: false, parts: [], handoff: true });
     }
     const blocked = assistant.modelBlocked(data);
     if (blocked && blocked !== 'no model configured' && warned !== blocked) {
       warned = blocked;
       log(`[assistant] the model stays off: ${blocked}`);
     }
+
     try {
-      const { reply, outcome, path } = await assistant.answer(body, data);
-      line(outcome, path, outcome === 'answered' ? reply.answers.length : 0);
-      return res.status(200).json(reply);
+      const { turns, dropped } = readTranscript(body.transcript, body.tag, key);
+      if (visitorMessages(turns) >= MAX_VISITOR_MESSAGES) {
+        line('ended', 'local');
+        return res.status(200).json({ ok: true, parts: fixedOnly('x-conversation-end'), handoff: true, end: true });
+      }
+      // Screening: aimed at the assistant itself, not at a house. The fixed off-topic reply, a strike, and nothing of
+      // it is added to the conversation, so it is never sent to a model later either.
+      const screened = screenReason(message);
+      if (screened) {
+        strikes.strike(address, now());
+        line('screened', 'local', { check: screened });
+        return res.status(200).json({ ok: true, parts: fixedOnly('x-off-topic'), handoff: false, ...(dropped ? { restarted: true } : {}) });
+      }
+      const result = await assistant.answer({ message, lang, turns, searchOnly: strikes.searchOnly(address, now()) }, data);
+      const parts = partsOut(result.parts);
+      const ids = [...new Set(result.parts.flatMap((p) => p.sources.map((e) => e.id)))].slice(0, 3);
+      const visitorTurn = { role: 'user', text: sent, ids: [] };
+      const assistantTurn = { role: 'assistant', text: result.parts.map((p) => p.text).join('\n\n'), ids };
+      const previous = turns.length ? body.tag : '';
+      const tag = chainTag(key, chainTag(key, previous, visitorTurn), assistantTurn);
+      line(result.outcome, result.path, { check: result.check, count: result.outcome === 'answered' ? parts.length : 0 });
+      return res.status(200).json({ ok: true, parts, handoff: result.handoff, turn: { text: assistantTurn.text, ids }, tag, ...(dropped ? { restarted: true } : {}) });
     } catch {
       // Never a 5xx, and never the error's message: it could quote the question.
       line('error', 'local');
-      const sorry = data.fixed(body.lang === 'es' ? 'es' : 'en', 'x-unavailable');
-      return res.status(200).json({ ok: false, answers: sorry ? [answerOf(sorry)] : [], handoff: true });
+      return res.status(200).json({ ok: false, parts: fixedOnly('x-unavailable'), handoff: true });
     }
   };
-  handler.limits = { perMinute, perDay };
+  handler.limits = { perMinute, perDay, strikes };
   handler.assistant = assistant;
   return handler;
-
-  // The limit reply in the visitor's language when the body says which (read without trusting anything else in it).
-  function answerOf(entry, rawBody) {
-    let target = entry;
-    if (rawBody !== undefined) {
-      let lang = 'en';
-      try { lang = (typeof rawBody === 'string' ? (rawBody.length > MAX_BODY ? null : JSON.parse(rawBody)) : rawBody)?.lang === 'es' ? 'es' : 'en'; } catch {}
-      target = getIndex()?.fixed(lang, entry.id) || entry;
-    }
-    return { id: target.id, question: '', text: target.text, url: target.url };
-  }
 }
 
 export default createAssistantHandler();

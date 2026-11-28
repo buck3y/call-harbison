@@ -1,4 +1,4 @@
-// "Ask a question" in the pages. site.config.mjs reads the environment at import, so each build is rendered in its
+// "Ask a question" in the pages (the chat window, the field after each FAQ list, /ask, the privacy paragraph). site.config.mjs reads the environment at import, so each build is rendered in its
 // own process (as test/privacy-wording.test.js does), into a temporary file.
 //   off (the default): no trace at all: no block, no /ask, no script, no footer link, no privacy paragraph
 //   on: every text has Spanish; the copy, search and branding rules hold for the new page and block; no inline event
@@ -36,10 +36,12 @@ function render(name, env) {
 const off = render('off', {});
 const local = render('local', { ASSISTANT: 'on' });
 const sent = render('sent', { ASSISTANT: 'on', ASSISTANT_PROVIDER_NAME: 'Cloudflare' });
+const answers = render('answers', { ASSISTANT: 'on', ASSISTANT_PROVIDER_NAME: 'Cloudflare', ASSISTANT_MODE: 'answers' });
 process.on('exit', () => rmSync(work, { recursive: true, force: true }));
 
-const MARKERS = [/data-assistant/, /assistant\.js/, /href="\/(?:es\/)?ask"/, /“Ask a question”|“Haga una pregunta”/, /class="ask/];
+const MARKERS = [/data-assistant/, /data-chat/, /assistant\.js/, /href="\/(?:es\/)?ask"/, /“Ask a question”|“Haga una pregunta”/, /class="(?:ask|chat)/];
 const FAQ_PAGES = (pages) => Object.keys(pages).filter((f) => /<details class="faq"/.test(pages[f]));
+const NOINDEX = (html) => /<meta name="robots" content="noindex/.test(html);
 
 test('off (the default): not a trace of the assistant in any page, and /ask is not built', () => {
   assert.ok(Object.keys(off.pages).length > 100);
@@ -60,38 +62,52 @@ test('off: the stylesheet the build fingerprints is the one without the assistan
   assert.ok(start > 0 && end > start, 'both marker comments are in static/styles.css');
   const without = css.slice(0, start).replace(/\n+$/, '') + css.slice(end);
   assert.equal(assistantStyles(css, {}), without);
-  assert.doesNotMatch(assistantStyles(css, {}), /\.ask\b|\.ask-/);
+  assert.doesNotMatch(assistantStyles(css, {}), /\.ask\b|\.ask-|\.chat/);
   assert.equal(assistantStyles(css, { ASSISTANT: 'on' }), css);
-  assert.doesNotMatch(css.slice(end), /\.ask/, 'every assistant rule is inside the marked section');
+  assert.doesNotMatch(css.slice(end), /\.ask|\.chat/, 'every assistant rule is inside the marked section');
 });
 
-test('on: every English text on every page has Spanish, in both wordings', () => {
-  assert.deepEqual(local.missing, []);
-  assert.deepEqual(sent.missing, []);
+test('on: every English text on every page has Spanish, in all three wordings', () => {
+  for (const build of [local, sent, answers]) assert.deepEqual(build.missing, []);
 });
 
-test('on: the block follows the FAQ on the pages that have one, and nowhere it should not be', () => {
+test('on: the chat window on every public page, the field after each FAQ list, nothing on the pages kept out of search', () => {
   for (const build of [local, sent]) {
-    const withBlock = Object.keys(build.pages).filter((f) => /data-assistant/.test(build.pages[f]));
-    assert.deepEqual(withBlock.sort(), [...FAQ_PAGES(build.pages), 'ask.html', 'es/ask.html'].sort());
-    for (const file of ['thank-you.html', 'privacy.html', 'terms.html', 'accessibility.html', 'family-property-guide.html', '404.html', 'guides/index.html']) {
-      for (const f of [file, `es/${file}`]) if (build.pages[f]) assert.doesNotMatch(build.pages[f], /data-assistant/, f);
-    }
     for (const [file, html] of Object.entries(build.pages)) {
-      const has = /data-assistant/.test(html);
-      assert.equal((html.match(/<script src="\/assistant\.js" defer><\/script>/g) || []).length, has ? 1 : 0, `script only with the block: ${file}`);
+      const scripts = (html.match(/<script src="\/assistant\.js" defer><\/script>/g) || []).length;
+      const panels = (html.match(/<section class="chat[^"]*" id="chat(?:-page)?" data-chat/g) || []).length;
       if (file !== '404.html') assert.match(html, /<a href="\/(?:es\/)?ask">(?:Ask a question|Haga una pregunta)<\/a><\/nav>/, `footer link: ${file}`);
-      if (!has) continue;
-      const block = html.slice(html.indexOf('<div class="ask'), html.indexOf('</div>', html.indexOf('class="ask-tools"')));
-      assert.match(block, /^<div class="ask[^"]*" data-assistant [^>]* hidden>/, 'hidden until the script starts');
+      if (NOINDEX(html)) {
+        assert.equal(scripts + panels, 0, `nothing on a page kept out of search: ${file}`);
+        assert.doesNotMatch(html, /data-assistant/, file);
+        continue;
+      }
+      assert.equal(scripts, 1, `the script once: ${file}`);
+      assert.equal(panels, 1, `one chat window: ${file}`);
+      const isAsk = /(?:^|\/)ask\.html$/.test(file);
+      assert.equal(/data-chat-open/.test(html), !isAsk, `a launcher everywhere but /ask: ${file}`);
+      const chat = html.slice(html.indexOf('<section class="chat'), html.indexOf('</section>', html.indexOf('<section class="chat')));
+      assert.match(chat, /data-chat(?: data-inline)? data-phone="\+16614727499" data-phone-label="\(661\) 472-7499" aria-label="[^"]+" hidden>/, `hidden until the script starts: ${file}`);
+      assert.match(chat, /role="log" aria-live="polite"/);
+      assert.match(chat, /maxlength="600"/);
+      assert.match(chat, /I’m an automated assistant, not Nathanael|Soy un asistente automático, no Nathanael/, 'the welcome says who answers');
+      assert.match(chat, /not an offer or advice|no una oferta ni un consejo/, 'the notice under the field');
+      if (isAsk) assert.doesNotMatch(chat, /chat-head|data-chat-close/, '/ask: the conversation sits in the page, with no head bar and no close button');
+      else assert.match(chat, /<span class="chat-role">(?:Automated assistant|Asistente automático)<\/span>[\s\S]*data-chat-clear[\s\S]*data-chat-close/, 'the floating window says it is automated, and has Clear and close');
+      assert.equal((chat.match(/data-chat-clear/g) || []).length, 1, `one Clear button: ${file}`);
+      assert.doesNotMatch(chat, /btn-gold|gold/, 'the launcher and the send button are navy, not gold');
+      const hasBlock = /data-assistant/.test(html);
+      assert.equal(hasBlock, FAQ_PAGES(build.pages).includes(file), `the field after the FAQ list, and only there: ${file}`);
+      if (!hasBlock) continue;
+      assert.ok(html.indexOf('data-assistant') > html.lastIndexOf('<details class="faq"'), `after the FAQ list: ${file}`);
+      const block = html.slice(html.indexOf('<div class="ask"'), html.indexOf('</form>', html.indexOf('<div class="ask"')));
+      assert.match(block, /^<div class="ask" data-assistant hidden>/);
       assert.doesNotMatch(block, /btn-gold/, 'one gold button per screen: the block\'s button is the outline');
       assert.match(block, /class="btn btn-outline" type="submit"/);
       assert.match(block, /\((?:automated answers|respuestas automáticas)\)/, 'the label says the answers are automated');
-      assert.match(block, /<input id="ask-q" name="q" type="text" maxlength="500"/);
-      assert.match(block, /class="form-hint ask-hint"/);
-      assert.match(block, /role="status" aria-live="polite"/);
-      if (FAQ_PAGES(build.pages).includes(file)) assert.ok(html.indexOf('data-assistant') > html.lastIndexOf('<details class="faq"'), `after the FAQ list: ${file}`);
+      assert.match(block, /<input id="ask-q" name="q" type="text" maxlength="600"/);
     }
+    for (const file of ['thank-you.html', 'family-property-guide.html', '404.html']) assert.ok(NOINDEX(build.pages[file]), file);
   }
 });
 
@@ -111,6 +127,7 @@ test('on: /ask is a page like the others (photo header, canonical, valid structu
       assert.match(footer, /02059393/);
       assert.match(footer, /02227690/);
       assert.match(html, /<noscript>/);
+      assert.match(html, /<section class="chat chat-inline" id="chat-page" data-chat data-inline /, 'the conversation in the page');
     }
     assert.match(build.pages['es/ask.html'], /<html lang="es-US"/);
     assert.match(build.pages['es/ask.html'], /<title>Haga una pregunta sobre la venta de su casa \| Call Harbison<\/title>/);
@@ -123,7 +140,7 @@ const patternsIn = (f) => [...readFileSync(new URL(f, import.meta.url), 'utf8')
   .matchAll(/assert\.doesNotMatch\([^,]+,\s*\/((?:\\.|[^/\\\n])+)\/([a-z]*)/g)].map((m) => new RegExp(m[1], m[2]));
 const banned = [...patternsIn('sales-accuracy.test.js'), ...patternsIn('branding-release.test.js').filter((re) => re.test('Harbison Buys Homes'))];
 
-test('on: the copy, branding and content-security rules hold on every page, the new page and block included', () => {
+test('on: the copy, branding and content-security rules hold on every page, the new page and window included', () => {
   assert.ok(banned.length >= 4);
   for (const build of [local, sent]) {
     for (const [file, html] of Object.entries(build.pages)) {
@@ -134,27 +151,36 @@ test('on: the copy, branding and content-security rules hold on every page, the 
     // The assistant's own copy: no arrows, no exclamation marks, one person's voice.
     for (const file of ['ask.html', 'es/ask.html', 'situations/inherited-property.html', 'es/index.html']) {
       const html = build.pages[file];
-      const own = html.slice(html.indexOf('<div class="ask'), html.indexOf('</div>', html.indexOf('class="ask-tools"')));
-      const page = file.endsWith('ask.html') ? html.slice(html.indexOf('<main'), html.indexOf('</main>')) : '';
-      for (const part of [own, page]) assert.doesNotMatch(part, /→|!|the team|our licensed agent|el equipo/, file);
+      const text = (part) => part.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ');
+      const chat = html.slice(html.indexOf('<section class="chat'), html.indexOf('</section>', html.indexOf('<section class="chat')));
+      const block = html.includes('<div class="ask"') ? html.slice(html.indexOf('<div class="ask"'), html.indexOf('</form>', html.indexOf('<div class="ask"'))) : '';
+      for (const part of [chat, block]) assert.doesNotMatch(text(part), /→|!|the team|our licensed agent|el equipo/, file);
     }
   }
 });
 
-test('on: the privacy page says what happens to a question, in the wording the build calls for', () => {
+test('on: the privacy page says what happens to a question, in the wording for each mode', () => {
   const main = (html) => html.slice(html.indexOf('<main'), html.indexOf('</main>'));
   const lp = main(local.pages['privacy.html']);
   assert.match(lp, /<h2 class="prose-h">Questions typed into “Ask a question”<\/h2>/);
   assert.match(lp, /this website’s own server matches it to an answer already published here/);
   assert.match(lp, /Your question is not sent to any other company, and the server does not store or log it\./);
   assert.doesNotMatch(lp, /language model/);
-  const sp = main(sent.pages['privacy.html']);
-  assert.match(sp, /may send your question, with up to six of your earlier questions from this visit, to this company, which runs a language model:<\/p>\s*<ul><li>Cloudflare<\/li><\/ul>/);
-  assert.match(sp, /removes anything that looks like a phone number, email address, street address or long number, and anything after “my name is”/);
-  assert.match(sp, /This website does not store or log your questions/);
-  assert.doesNotMatch(sp, /not sent to any other company/);
-  for (const p of [lp, sp]) assert.match(p, /counts them per internet address in its memory for up to a day/);
+  const cp = main(sent.pages['privacy.html']);
+  assert.match(cp, /its replies are written by a language model that this company runs, using answers published on this website:<\/p>\s*<ul><li>Cloudflare<\/li><\/ul>/);
+  assert.match(cp, /With each message, this website’s server sends that company the conversation so far \(up to your last six messages and the assistant’s replies to them\)/);
+  assert.match(cp, /Every reply is checked on this server before it is shown, and a reply that fails a check is replaced with this website’s own text\./);
+  assert.match(cp, /This website does not store or log your messages/);
+  const ap = main(answers.pages['privacy.html']);
+  assert.match(ap, /may send your question, with up to six of your earlier questions from this visit, to this company, which runs a language model:<\/p>\s*<ul><li>Cloudflare<\/li><\/ul>/);
+  assert.match(ap, /only this website’s own text is shown to you in reply/);
+  for (const p of [cp, ap]) {
+    assert.match(p, /removes anything that looks like a phone number, email address, street address or long number, and anything after “my name is”/);
+    assert.doesNotMatch(p, /not sent to any other company/);
+  }
+  for (const p of [lp, cp, ap]) assert.match(p, /counts them per internet address in its memory for up to a day/);
   assert.match(main(sent.pages['es/privacy.html']), /<ul><li>Cloudflare<\/li><\/ul>/);
+  assert.match(main(sent.pages['es/privacy.html']), /sus respuestas las escribe un modelo de lenguaje/);
   assert.match(main(local.pages['es/privacy.html']), /Su pregunta no se envía a ninguna otra empresa/);
   assert.doesNotMatch(main(off.pages['privacy.html']), /Ask a question/);
 });
@@ -167,6 +193,10 @@ test('the build helper, on: the index goes in a dot-folder the server never serv
   assert.ok(existsSync(join(out, name)) && !existsSync(join(out, 'assistant.js')));
   const index = JSON.parse(readFileSync(join(out, INDEX_DIR, INDEX_FILE), 'utf8'));
   assert.equal(index.provider, 'Cloudflare');
+  assert.equal(index.mode, 'chat');
+  assert.ok(index.compliance.length >= 2 && index.compliance.every((r) => typeof r.source === 'string'), 'the banned promises, read from the compliance test');
+  assert.match(index.facts, /DRE #02059393/);
+  assert.deepEqual(Object.keys(index.own).sort(), ['email', 'host', 'phone', 'phoneDigits']);
   const kinds = index.answers.reduce((m, a) => ({ ...m, [`${a.lang} ${a.kind}`]: (m[`${a.lang} ${a.kind}`] || 0) + 1 }), {});
   assert.equal(kinds['en faq'], kinds['es faq']);
   assert.equal(kinds['en page'], kinds['es page']);

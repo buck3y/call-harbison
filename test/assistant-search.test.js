@@ -164,12 +164,15 @@ function resolve(ref) {
   return hit.id;
 }
 const assistant = createAssistant({ env: {} });
-// What a reply shows: [the outcome or the first answer's id, the second answer's id if there is one].
+// What a reply shows: [the outcome or the first answer's id, the second answer's id if there is one]. Each part of a
+// search reply is one of the website's texts; it is mapped back to its id (fixed replies carry no source).
+const idOfText = (lang, text) => [...index.byLang.get(lang).values()].find((a) => a.text === text)?.id;
 async function outcome(question, lang) {
-  const { reply, outcome: kind } = await assistant.answer({ message: question, lang }, index);
+  const { parts, outcome: kind } = await assistant.answer({ message: question, lang }, index);
   if (kind === 'greeting' || kind === 'off_topic') return [kind];
-  if (kind === 'handoff' || reply.answers[0].id === 'x-handoff') return ['handoff'];
-  return reply.answers.map((a) => a.id);
+  const ids = parts.map((p) => idOfText(lang, p.text));
+  if (kind === 'handoff' || ids[0] === 'x-handoff') return ['handoff'];
+  return ids;
 }
 const samples = [...EN.map((s, i) => ({ s, lang: 'en', heldOut: i % 3 === 2 })), ...ES.map((s, i) => ({ s, lang: 'es', heldOut: i % 3 === 2 }))];
 const fresh = [...NEW_EN.map((s) => ({ s, lang: 'en' })), ...NEW_ES.map((s) => ({ s, lang: 'es' }))];

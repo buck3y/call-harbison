@@ -8,7 +8,7 @@ import { cityAreas, bakersfieldZips } from './content-cities.mjs';
 import { moreSituations } from './content-situations-more.mjs';
 import { paperQuestions, paperGroups, quizQuestions, quizResults, quizReasons, quizNotes, toolCopy } from './content-tools.mjs';
 import { handoffTools, handoffCopy } from './content-handoff.mjs';
-import { askCopy, askPrivacy } from './content-assistant.mjs';
+import { askCopy, askPrivacy, chatCopy } from './content-assistant.mjs';
 import {
   processSteps, routes, compareDisclosure, transparency, safeguards,
   offerExplanation, offerExample, walkthrough, formSituations, situationFormMap, detailOptions,
@@ -328,7 +328,7 @@ ${header(cta)}
 <main id="main">
 ${body}
 </main>
-${footer(cta)}${askScript(body)}
+${footer(cta)}${askChat(opts)}
 </body>
 </html>
 `;
@@ -1695,26 +1695,60 @@ export function partnerGuidePage() {
 
 // ---------- Ask a question: the assistant (docs/ASSISTANT.md) ----------
 // In the pages only when the build has ASSISTANT=on. With it off every function here returns '' and /ask is not built,
-// so the pages are exactly what they were. The block follows a page's FAQ list and reads like it: the visitor's
-// question in weight 600, the website's answer under it, the page it came from, a thin gold rule under each entry.
+// so the pages are exactly what they were. The chat window (a launcher and its panel) is on every public page except
+// the ones kept out of search (/thank-you, the printed handout, the 404 page); /ask shows the same conversation in the
+// page; the field after each FAQ list opens the window with that question. All of it is hidden until
+// static/assistant.js starts: without JavaScript it cannot work, and a form falling back to a plain GET would put the
+// question in the address bar and in the web server's access log.
 const askOn = () => site.assistant?.on === true;
 const askFooterLink = () => (askOn() ? `<a href="/ask">${askCopy.footer}</a>` : '');
-const askScript = (body) => (askOn() && body.includes('data-assistant') ? '<script src="/assistant.js" defer></script>' : '');
 
-// Hidden until static/assistant.js starts: without JavaScript it cannot work, and a form falling back to a plain GET
-// would put the question in the address bar and in the web server's access log.
-function askBlock({ standalone = false } = {}) {
+const chatIcon = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A2.5 2.5 0 0 1 4 13.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
+const closeIcon = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+const sendIcon = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 12h12M12 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+// The panel. inline: the version that sits in /ask's page instead of floating over it. It has no head bar (the page's
+// own header says what it is) and no close button; its Clear button comes after the notice.
+function chatPanel({ inline = false } = {}) {
+  const id = inline ? 'chat-page' : 'chat';
+  const clear = `<button class="chat-clear" type="button" data-chat-clear hidden>${chatCopy.clear}</button>`;
+  return `<section class="chat${inline ? ' chat-inline' : ''}" id="${id}" data-chat${inline ? ' data-inline' : ''} data-phone="${esc(site.phoneHref)}" data-phone-label="${esc(site.phone)}" aria-label="${chatCopy.aria}" hidden>${inline ? '' : `
+  <div class="chat-head">
+    <p class="chat-who"><span class="chat-name">${esc(chatCopy.name)}</span> <span class="chat-role">${chatCopy.role}</span></p>
+    ${clear}
+    <button class="chat-close" type="button" data-chat-close aria-label="${chatCopy.closeLabel}">${closeIcon}</button>
+  </div>`}
+  <div class="chat-log" role="log" aria-live="polite" data-chat-log>
+    <div class="chat-msg chat-bot chat-welcome"><p>${chatCopy.welcome}</p></div>
+    <div class="chat-starters" data-chat-starters>${chatCopy.starters.map((q) => `<button type="button" data-chat-starter>${esc(q)}</button>`).join('')}</div>
+  </div>
+  <form class="chat-form" data-chat-form novalidate>
+    <label class="sr-only" for="${id}-input">${chatCopy.field}</label>
+    <input id="${id}-input" name="message" type="text" maxlength="600" autocomplete="off" enterkeyhint="send" placeholder="${chatCopy.placeholder}">
+    <button class="chat-send" type="submit"><span class="sr-only">${chatCopy.send}</span>${sendIcon}</button>
+  </form>
+  <p class="chat-notice">${chatCopy.notice}</p>${inline ? `
+  ${clear}` : ''}
+</section>`;
+}
+
+// After the footer: the floating window and its launcher (not on /ask, which has the window in the page), and the script.
+function askChat(opts) {
+  if (!askOn() || opts.noindex) return '';
+  const floating = opts.path === '/ask' ? '' : `\n${chatPanel()}\n<button class="chat-launcher" type="button" data-chat-open aria-controls="chat" aria-expanded="false" hidden>${chatIcon}<span>${chatCopy.launcher}</span></button>`;
+  return `${floating}\n<script src="/assistant.js" defer></script>`;
+}
+
+// The field after each FAQ list: it opens the chat window with the question typed here.
+function askBlock() {
   if (!askOn()) return '';
   return `
-    <div class="ask${standalone ? ' ask-main' : ''}" data-assistant data-phone="${esc(site.phoneHref)}" data-phone-label="${esc(site.phone)}" hidden>
-      <form class="ask-form" novalidate>
-        <label class="ask-label" for="ask-q">${standalone ? askCopy.labelPage : askCopy.label} <span class="muted">${askCopy.automated}</span></label>
-        <div class="ask-row"><input id="ask-q" name="q" type="text" maxlength="500" autocomplete="off" enterkeyhint="send" aria-describedby="ask-hint"><button class="btn btn-outline" type="submit">${askCopy.button}</button></div>
+    <div class="ask" data-assistant hidden>
+      <form class="ask-form" data-ask-form novalidate>
+        <label class="ask-label" for="ask-q">${askCopy.label} <span class="muted">${askCopy.automated}</span></label>
+        <div class="ask-row"><input id="ask-q" name="q" type="text" maxlength="600" autocomplete="off" enterkeyhint="send" aria-describedby="ask-hint"><button class="btn btn-outline" type="submit">${askCopy.button}</button></div>
         <p class="form-hint ask-hint" id="ask-hint">${askCopy.hint}</p>
       </form>
-      <p class="ask-status" role="status" aria-live="polite"></p>
-      <ol class="ask-log" hidden></ol>
-      <p class="ask-tools" hidden><button class="ask-clear" type="button">${askCopy.clear}</button></p>
     </div>`;
 }
 
@@ -1729,7 +1763,8 @@ export function askPage() {
     <h1 class="page-title">${askCopy.heading}</h1>
     <p class="page-intro">${askCopy.intro}</p>`)}
 <section class="section ask-page">
-  <div class="container narrow">${askBlock({ standalone: true })}
+  <div class="container narrow">
+    ${askOn() ? chatPanel({ inline: true }) : ''}
     <noscript><p>${askCopy.noscript}</p></noscript>
     <p class="faq-more">Prefer to talk? Call or text <a href="tel:${site.phoneHref}">${esc(site.phone)}</a></p>
   </div>
@@ -1737,13 +1772,17 @@ export function askPage() {
   );
 }
 
-// The privacy page: what happens to a question, in the wording that matches the build (a provider named or not).
+// The privacy page: what happens to a question, in the wording for the mode the pages were built with.
 function askPrivacyText() {
   if (!askOn()) return '';
-  const name = site.assistant.providerName;
+  const { providerName: name, mode } = site.assistant;
+  if (!name) return `
+    <h2 class="prose-h">${askPrivacy.heading}</h2>
+    <p>${askPrivacy.local}</p>`;
+  const [lead, after] = mode === 'answers' ? [askPrivacy.sent, askPrivacy.after] : [askPrivacy.chat, askPrivacy.chatAfter];
   return `
     <h2 class="prose-h">${askPrivacy.heading}</h2>
-    ${name ? `<p>${askPrivacy.sent}</p>
+    <p>${lead}</p>
     <ul><li>${esc(name)}</li></ul>
-    <p>${askPrivacy.after}</p>` : `<p>${askPrivacy.local}</p>`}`;
+    <p>${after}</p>`;
 }

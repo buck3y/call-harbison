@@ -1003,30 +1003,79 @@ html.no-vt.leaving main,html.no-vt.leaving .footer{opacity:0;transition:opacity 
 }
 
 /* ---------- Ask a question (the assistant, docs/ASSISTANT.md; in the pages only when ASSISTANT=on) ---------- */
-/* It continues the FAQ it follows: the visitor's question in 600, the website's answer under it, the page it came
-   from as a plain link, one gold rule under each entry. No box, no bubble, no shadow, no animation. */
+/* The field after each FAQ list: it continues the FAQ, and opens the chat window with the question typed. */
 .ask{margin:40px 0 0;max-width:740px}
-.ask-main{margin-top:0}
 .ask-label{display:block;margin:0 0 8px;font:600 1rem/1.4 var(--sans);color:var(--ink)}
 .ask-row{display:flex;gap:8px}
 .ask-row input{flex:1 1 auto;min-width:0;min-height:48px;padding:0 12px;border:1px solid var(--field);border-radius:var(--r);background:var(--white);color:var(--ink);font:inherit;font-size:16px}
 .ask-row input:focus{outline:none;border-color:var(--navy);box-shadow:var(--ring)}
 .ask-row .btn{flex:none}
 .ask-hint{max-width:65ch}
-.ask-status{margin:16px 0 0;font-size:.9375rem;color:var(--soft)}
-.ask-status:empty{display:none}
-.ask-log{list-style:none;margin:24px 0 0;padding:0}
-.ask-log li{padding:16px 0;border-bottom:1px solid var(--gold-mid)}
-.ask-log li:first-child{padding-top:4px}
-.ask-q{margin:0 0 8px;font:600 1rem/1.4 var(--sans);color:var(--ink)}
-.ask-a{margin:0;color:var(--text);max-width:65ch}
-.ask-from+.ask-a{margin-top:16px}
-.ask-from,.ask-reach{margin:8px 0 0;font-size:.9375rem;color:var(--soft);max-width:65ch}
-.ask-reach{display:flex;flex-wrap:wrap;gap:4px 24px}
-.ask-from a,.ask-reach a{color:var(--navy);font-weight:600;text-decoration:underline;text-decoration-color:var(--gold-mid);text-decoration-thickness:1px;text-underline-offset:3px}
-.ask-from a:hover,.ask-reach a:hover{text-decoration-color:var(--navy)}
-.ask-tools{margin:8px 0 0}
-.ask-clear{-webkit-appearance:none;appearance:none;min-height:44px;padding:0;border:0;background:none;color:var(--soft);font:500 .9375rem/1.2 var(--sans);text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px;cursor:pointer}
-.ask-clear:hover{color:var(--navy);text-decoration-color:var(--navy)}
-@media print{.ask-form,.ask-tools,.ask-status{display:none!important}}
+/* The chat window. The owner asked for a familiar chat (2026-11-27), so the floating window is a panel over the page,
+   as chat windows are. Everything inside it keeps the house rules: the site's colours, type, weights and radius, navy
+   (not gold) buttons, and lists (the starter questions, the hand-off actions) as plain lists with the gold rule under
+   each entry, never pills. On /ask the conversation sits in the page itself, with no box around it. */
+.chat-launcher{position:fixed;right:24px;bottom:24px;z-index:1050;display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 20px 0 16px;border:1px solid rgba(255,255,255,.32);border-radius:var(--r);background:var(--navy);color:#fff;font:600 .9375rem/1 var(--sans);box-shadow:var(--lift);cursor:pointer}
+.chat-launcher:hover{background:var(--navy-2);border-color:rgba(255,255,255,.6)}
+.chat-launcher:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.chat-launcher[hidden],body.chat-open .chat-launcher,body.flow-open .chat-launcher,body:has(.nav.open) .chat-launcher{display:none}
+.chat{position:fixed;right:24px;bottom:24px;z-index:1060;display:flex;flex-direction:column;width:min(400px,100vw - 48px);height:min(640px,100vh - var(--header-h) - 48px);background:var(--white);color:var(--text);border:1px solid var(--line);border-radius:16px;box-shadow:var(--lift);overflow:hidden}
+.chat[hidden]{display:none}
+.chat.chat-inline{position:static;z-index:auto;display:block;width:auto;max-width:740px;height:auto;background:none;border:0;border-radius:0;box-shadow:none;overflow:visible}
+.chat-head{display:flex;align-items:center;gap:8px;padding:10px 12px 10px 20px;background:var(--navy);color:#fff}
+.chat-who{flex:1;display:flex;flex-direction:column;margin:0;line-height:1.3}
+.chat-name{font:600 1rem/1.3 var(--sans);color:#fff}
+.chat-role{font-size:.8125rem;color:var(--on-navy-3)}
+.chat-clear{min-height:40px;padding:0 8px;border:0;background:none;color:var(--on-navy-2);font:500 .875rem/1 var(--sans);text-decoration:underline;text-decoration-color:rgba(255,255,255,.35);text-underline-offset:3px;cursor:pointer}
+.chat-clear:hover{color:#fff}
+.chat-clear[hidden]{display:none}
+.chat-close{display:inline-flex;align-items:center;justify-content:center;flex:none;width:40px;height:40px;border:1px solid rgba(255,255,255,.25);border-radius:var(--r);background:none;color:#fff;cursor:pointer}
+.chat-close:hover{border-color:#fff}
+.chat-head :focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.chat-log{flex:1;display:flex;flex-direction:column;gap:12px;overflow-y:auto;overscroll-behavior:contain;padding:20px 16px;background:var(--paper)}
+.chat-msg{max-width:86%;padding:10px 14px;border-radius:14px;font-size:.9375rem;line-height:1.5}
+.chat-msg p{margin:0}
+.chat-msg p+p{margin-top:8px}
+.chat-bot{align-self:flex-start;background:var(--paper-2);color:var(--ink);border-bottom-left-radius:4px}
+.chat-you{align-self:flex-end;background:var(--navy);color:#fff;border-bottom-right-radius:4px;white-space:pre-wrap;overflow-wrap:anywhere}
+.chat-msg .chat-from{margin-top:6px;font-size:.8125rem;color:var(--soft)}
+.chat-from a{color:var(--navy);font-weight:600;text-decoration:underline;text-decoration-color:var(--gold-mid);text-underline-offset:3px}
+.chat-from a:hover{text-decoration-color:var(--navy)}
+.chat-actions{display:flex;flex-direction:column;margin-top:6px}
+.chat-actions a,.chat-starters button{display:flex;align-items:center;width:100%;min-height:44px;padding:8px 0;border:0;border-bottom:1px solid var(--gold-mid);border-radius:0;background:none;color:var(--navy);font:600 .9375rem/1.35 var(--sans);text-align:left;text-decoration:none;cursor:pointer}
+.chat-actions a:hover,.chat-starters button:hover{text-decoration:underline;text-underline-offset:3px}
+.chat-actions a:focus-visible,.chat-starters button:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
+.chat-starters{display:flex;flex-direction:column;width:86%;margin:-4px 0 0}
+.chat-starters[hidden]{display:none}
+.chat-typing{display:inline-flex;align-items:center;gap:5px;min-height:42px}
+.chat-typing span[aria-hidden]{width:7px;height:7px;border-radius:50%;background:var(--soft);animation:chatDot 1.2s infinite ease-in-out}
+.chat-typing span[aria-hidden]:nth-of-type(2){animation-delay:.15s}
+.chat-typing span[aria-hidden]:nth-of-type(3){animation-delay:.3s}
+@keyframes chatDot{0%,80%,100%{opacity:.35;transform:none}40%{opacity:1;transform:translateY(-3px)}}
+.chat-form{display:flex;gap:8px;margin:0;padding:12px 12px 6px;border-top:1px solid var(--line);background:var(--white)}
+.chat-form input{flex:1;min-width:0;min-height:48px;padding:0 14px;border:1px solid var(--field);border-radius:var(--r);background:var(--white);color:var(--ink);font:inherit;font-size:16px}
+.chat-form input:focus{outline:none;border-color:var(--navy);box-shadow:var(--ring)}
+.chat-send{display:inline-flex;align-items:center;justify-content:center;flex:none;width:48px;min-height:48px;border:0;border-radius:var(--r);background:var(--navy);color:#fff;cursor:pointer}
+.chat-send:hover{background:var(--navy-2)}
+.chat-send:disabled{opacity:.6;cursor:wait}
+.chat-send:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
+.chat-notice{margin:0;padding:2px 16px 12px;background:var(--white);font-size:.8125rem;line-height:1.45;color:var(--soft)}
+.chat-inline .chat-log{overflow:visible;padding:0 0 24px;background:none}
+.chat-inline .chat-form{padding:0;border-top:0;background:none}
+.chat-inline .chat-notice{padding:8px 0 0;background:none;max-width:65ch}
+.chat-inline .chat-clear{margin:8px 0 0 -8px;color:var(--navy);text-decoration-color:var(--gold-mid)}
+.chat-inline .chat-clear:hover{color:var(--ink);text-decoration-color:var(--navy)}
+.chat-inline .chat-clear:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
+@media (max-width:980px){
+  /* Above the call bar, never over it; out of the way while the consent banner is up */
+  .chat-launcher{right:16px;bottom:calc(76px + env(safe-area-inset-bottom))}
+  body:has(.consent) .chat-launcher{display:none}
+}
+@media (max-width:640px){
+  .chat:not(.chat-inline){inset:0;width:100%;height:100%;height:100dvh;border:0;border-radius:0;box-shadow:none}
+  body.chat-open{overflow:hidden}
+  .chat:not(.chat-inline) .chat-form{padding-bottom:calc(6px + env(safe-area-inset-bottom))}
+}
+@media (prefers-reduced-motion:reduce){.chat-typing span[aria-hidden]{animation:none;opacity:.6}}
+@media print{.ask,.chat,.chat-launcher{display:none!important}}
 /* ---------- end Ask a question (build.mjs drops this section when ASSISTANT is off) ---------- */

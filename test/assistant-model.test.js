@@ -1,6 +1,7 @@
-// The model path and every way it can fail. The model may choose; when it cannot (not configured, refused by the
-// privacy page, over the daily ceiling, slow, refusing, broken, redirected), the search alone answers, and the visitor
-// never sees a 5xx.
+// Answers mode (ASSISTANT_MODE=answers, or pages built for it) and every way the model can fail. The model may only
+// choose among the website's answers; when it cannot (not configured, refused by the privacy page, over the daily
+// ceiling, slow, refusing, broken, redirected), the search alone answers, and the visitor never sees a 5xx. Chat mode
+// has its own tests (test/assistant-chat.test.js); the model client is shared.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAssistantHandler, assistantStatus } from '../api/assistant.js';
@@ -9,16 +10,24 @@ import { prepareIndex } from '../lib/assistant/service.js';
 import { MODEL_TIMEOUT_MS, modelSettings, readReply } from '../lib/assistant/model.js';
 
 const ENV = { ASSISTANT: 'on', ASSISTANT_API_URL: 'https://model.example.test/v1/chat/completions', ASSISTANT_MODEL: 'stand-in-1', ASSISTANT_PROVIDER_NAME: 'Stand-in Co' };
-const index = prepareIndex(indexFromSource({ providerName: 'Stand-in Co' }));
+const index = prepareIndex(indexFromSource({ providerName: 'Stand-in Co', mode: 'answers' }));
+const byText = (lang, text) => [...index.byLang.get(lang).values()].find((a) => a.text === text);
 
 let ip = 0;
-async function ask(handler, message, { lang = 'en', history } = {}) {
+// The reply's parts, read back as the answers they are: { id, question, text, url } (fixed replies have no question).
+async function ask(handler, message, { lang = 'en' } = {}) {
   ip += 1; // a fresh address each time, so the per-address limit never interferes here
   const res = { statusCode: 200, headers: {} };
   res.setHeader = (k, v) => { res.headers[k.toLowerCase()] = v; };
   res.status = (c) => { res.statusCode = c; return res; };
-  res.json = (v) => { res.body = v; return res; };
-  await handler({ method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': `203.0.113.${ip % 250}` }, body: JSON.stringify({ message, lang, history }) }, res);
+  res.json = (v) => { res.body = JSON.parse(JSON.stringify(v)); return res; };
+  await handler({ method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': `203.0.113.${ip % 250}` }, body: JSON.stringify({ message, lang }) }, res);
+  if (res.body && Array.isArray(res.body.parts)) {
+    res.body.answers = res.body.parts.map((p) => {
+      const entry = byText(lang, p.text) || byText('en', p.text);
+      return { id: entry?.id, question: p.sources[0]?.question ?? '', text: p.text, url: p.sources[0]?.url ?? entry?.url };
+    });
+  }
   return res;
 }
 const reply = (content) => new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 });

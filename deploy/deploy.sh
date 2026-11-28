@@ -37,7 +37,7 @@ CURRENT="$APP_ROOT/current"
 # The only settings the build may see: the ones that end up in the pages (site.config.mjs, src/), and the four
 # switches lib/command-phase.js checks so a build refuses an accidental activation. Every other line of the settings
 # file (passwords, keys, tokens) stays out of the build. VERCEL is left out on purpose: this server is not Vercel.
-BUILD_SETTINGS=(SITE_URL GA_MEASUREMENT_ID GTM_ID METRICOOL_HASH ANALYTICS_DEFAULTS VERCEL_INSIGHTS ASSISTANT ASSISTANT_PROVIDER_NAME
+BUILD_SETTINGS=(SITE_URL GA_MEASUREMENT_ID GTM_ID METRICOOL_HASH ANALYTICS_DEFAULTS VERCEL_INSIGHTS ASSISTANT ASSISTANT_PROVIDER_NAME ASSISTANT_MODE
   LEAD_RELIABILITY_ENABLED LEAD_RELIABILITY_DISPATCH_ENABLED SELLER_COMMAND_RECOVERY_ENABLED SELLER_OUTBOX_DISPATCH_ENABLED)
 
 say() { printf '\n==> %s\n' "$*"; }

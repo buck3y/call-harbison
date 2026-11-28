@@ -47,9 +47,13 @@ export function vercelInsightsOn(env = process.env) {
 // it was. ASSISTANT_PROVIDER_NAME is the company the privacy page names as the one that receives questions; empty
 // means the privacy page says questions go nowhere, and the server then never sends one. The model's address, key and
 // name are server settings (api/assistant.js) and never reach a page.
+// ASSISTANT_MODE (build and server): "chat" (the default) lets the model write the replies inside the guardrails;
+// "answers" lets it only pick among the website's own answers. The privacy page words what leaves the server for the
+// mode it was built with, and the server never sends more than that page says.
 export function assistantSettings(env = process.env) {
   const name = String(env.ASSISTANT_PROVIDER_NAME || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
-  return { on: String(env.ASSISTANT || '').trim().toLowerCase() === 'on', providerName: name };
+  const mode = String(env.ASSISTANT_MODE || '').trim().toLowerCase() === 'answers' ? 'answers' : 'chat';
+  return { on: String(env.ASSISTANT || '').trim().toLowerCase() === 'on', providerName: name, mode };
 }
 const trackers = trackerIds();
 
