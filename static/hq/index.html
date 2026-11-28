@@ -384,6 +384,60 @@ td.path{overflow-wrap:anywhere}
 .reference dd span:not(:last-child)::after{content:","}
 .reference dt:last-of-type,.reference dd:last-of-type{border-bottom:0}
 .footnote{max-width:72ch;font-size:13px;line-height:1.55;color:var(--soft)}
+/* Sections of the website view: the saved-view pills of Leads, on the grey ground */
+.section-panel{display:grid;gap:var(--gap)}
+.stat-sections{margin-top:-8px}
+#analytics-coverage{max-width:90ch}
+.card-flush>.empty,.card-flush>.note{padding:0 var(--card-pad) var(--card-pad)}
+.card .empty+.table-view{display:none}
+.card-tools select{width:auto;min-width:180px}
+.card-tools label{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:var(--soft)}
+/* Wide tables: headings may wrap, the page column stays in view while the rest scrolls sideways */
+.wide table{min-width:1000px}
+.wide th{white-space:normal;vertical-align:bottom;line-height:1.35}
+.wide th:first-child,.wide td:first-child,.mid-table th:first-child,.mid-table td:first-child{position:sticky;left:0;z-index:1;background:var(--paper)}
+.wide thead th:first-child,.mid-table thead th:first-child{background:#F8F9FA}
+.wide td.path{min-width:220px;max-width:340px}
+@media (max-width:700px){.wide td.path{min-width:140px;max-width:150px;font-size:13px}.wide table{min-width:920px}}
+.wide td .sub{white-space:nowrap}
+td .pill{vertical-align:middle;margin-left:6px}
+.mid-table table{min-width:780px}
+.mid-table td.path{min-width:160px}
+.mid-table td.num-col{white-space:nowrap}
+/* The form funnel: one row per step, a bar on one scale, and the visits lost before the next step */
+.funnel{list-style:none;margin:0;padding:0;display:grid}
+.funnel li{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(5ch,auto);gap:6px 16px;align-items:baseline;padding:12px 0;border-bottom:1px solid var(--line)}
+.funnel li:first-child{padding-top:0}
+.funnel li:last-child{border-bottom:0}
+.funnel .nm{min-width:0;font-size:14px;color:var(--text)}
+.funnel .nm small{display:block;margin-top:2px;font-size:13px;color:var(--soft)}
+.funnel .v{font-weight:600;color:var(--navy);font-variant-numeric:tabular-nums;text-align:right}
+.funnel .pc{font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums;text-align:right}
+.funnel .track{grid-column:1/-1;height:12px;border-radius:4px;background:#EEF1F5}
+.funnel .bar{display:block;height:100%;min-width:4px;border-radius:4px;background:var(--series)}
+.funnel .bar.lead{background:var(--series-lead)}
+.funnel .lost{grid-column:1/-1;font-size:13px;color:var(--soft)}
+.funnel .lost.most{color:var(--navy);font-weight:600}
+.funnel li.aside{padding-left:16px;border-left:2px solid var(--line)}
+.funnel li.aside .bar{opacity:.45}
+/* One large figure with its context, inside a card */
+.figure-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:20px}
+.figure-line b{font-size:32px;line-height:1.1;font-weight:600;color:var(--navy);font-variant-numeric:tabular-nums}
+.figure-line span{font-size:14px;color:var(--soft)}
+.card .lede{margin-bottom:16px;font-size:14px;color:var(--text);max-width:65ch}
+.ledger.plain tbody tr:last-child>*{border-bottom:0}
+/* Speed cards: the measure, its 75th percentile and a status pill */
+.speed .kpi-value{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.speed .kpi-value .pill{font-size:12px}
+.speed .what{font-size:13px;color:var(--soft)}
+.speed .kpi-value.none{font-size:20px;color:var(--soft);font-weight:500}
+/* The visit behind a lead, in the drawer */
+.journey p{margin:0 0 8px;max-width:65ch}
+.journey .jpages{list-style:none;margin:12px 0 8px;padding:0}
+.journey .jpages li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.journey .jpages li:first-child{padding-top:0}
+.journey .jpages .path{overflow-wrap:anywhere;color:var(--text)}
+.journey .jpages .t{color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap}
 
 /* ---------- Drawer ---------- */
 .scrim{position:fixed;inset:0;z-index:40;background:rgba(11,34,62,.42)}
@@ -754,6 +808,17 @@ td.path{overflow-wrap:anywhere}
         </div>
         <p id="analytics-error" role="alert" hidden></p>
         <div id="analytics-content" hidden>
+          <div class="chips stat-sections" id="analytics-sections" role="group" aria-label="Parts of the website statistics" hidden>
+            <button type="button" data-section="overview" aria-pressed="true">Overview</button>
+            <button type="button" data-section="pages" aria-pressed="false">Pages</button>
+            <button type="button" data-section="form" aria-pressed="false">Form</button>
+            <button type="button" data-section="sources" aria-pressed="false">Sources</button>
+            <button type="button" data-section="visitors" aria-pressed="false">Visitors</button>
+            <button type="button" data-section="speed" aria-pressed="false">Speed and problems</button>
+          </div>
+          <p class="note" id="analytics-coverage" hidden></p>
+          <div class="section-panel" id="analytics-section" hidden></div>
+          <div class="section-panel" id="analytics-overview">
           <div class="kpis" id="analytics-kpis"></div>
           <div class="grid" id="analytics-row">
             <div class="card span-8">
@@ -767,6 +832,7 @@ td.path{overflow-wrap:anywhere}
             <div class="card card-flush span-8" id="analytics-pages"></div>
             <div class="card span-4" id="analytics-referrers"></div>
             <div class="card span-12 reference" id="analytics-groups"></div>
+          </div>
           </div>
         </div>
         <p class="footnote">Counts come from the site's own tracker. Bots and HQ pages are left out. Visitors are daily estimates added up, not distinct people. Time on site is estimated, and privacy settings or blocked scripts lower every count. <span id="analytics-tz">Days use UTC.</span> Collection began with this release; older Google Analytics history is not imported.</p>
@@ -836,6 +902,7 @@ td.path{overflow-wrap:anywhere}
     <div class="dnc" id="d-dnc" hidden>Do not contact. This person asked us to stop.</div>
     <div class="d-sec"><h3>What they told us</h3><dl class="facts" id="d-facts"></dl></div>
     <div class="d-sec" id="d-original" hidden><h3>Original website inquiry</h3><p id="d-original-text"></p></div>
+    <div class="d-sec journey" id="d-journey" hidden><h3>How they found the site</h3><div id="d-journey-body"></div><p class="note">As reported by the visitor's browser when the request was sent.</p></div>
     <form class="form d-sec" id="d-form" novalidate>
       <h3 class="full">Contact and property</h3>
       <label>Name<input id="f-name" name="name" maxlength="120" required></label>

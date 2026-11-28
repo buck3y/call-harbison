@@ -76,10 +76,17 @@ plain HTTP POST with JSON replies.
 
 - `crm_overview`: today's dashboard numbers, the leads waiting for a first call and the next appointments.
 - `list_leads`: leads by view (open, new, follow-ups due, closed, all), stage, path, website or date, newest first.
-- `get_lead`: one lead in full, with its newest 30 activity entries.
+- `get_lead`: one lead in full, with its newest 30 activity entries and, for a website request, the visit behind it
+  (how they arrived, the pages they read, the tools they used), as reported by the visitor's browser.
 - `pipeline_report`: how the leads of the last 7 to 365 days moved through the pipeline, won deals, speed to first contact.
-- `site_analytics`: website visits, pages, referrers, form starts, leads sent, call and text clicks.
+- `site_analytics`: website visits, pages, referrers, form starts, leads sent, call and text clicks, and in sections the
+  detailed statistics behind the admin panel's website view.
 - `system_status`: is the back end working (database, backups, alerts, statistics).
+
+`site_analytics` takes a `section`: `overview` (the default), `pages` (which pages are read and lead to requests),
+`form` (where people stop in the form), `sources` (which arrivals, campaigns and landing pages bring leads), `visitors`
+(new or returning, visits before a lead, language, time zone, ZIP codes, tools, taps), `speed` and `problems`
+(missing pages, script errors); each list is cut to its 15 largest entries.
 
 Spam and leads in the trash never appear. Times are given in UTC with a ready-made length ("waiting 2 h 15 min").
 
@@ -90,7 +97,8 @@ numbers, e-mail addresses, street addresses, notes or activity text: only ZIP co
 that opens each lead in the admin panel, behind the HQ password. If you add `MCP_CONTACT_DETAILS=on` to the settings
 file and restart, the assistant can see and search sellers' names, phone numbers, e-mail, addresses, notes and lost
 reasons, and they are sent to xAI each time it looks at a lead. That is your decision about sellers' information;
-check that the privacy page covers it before you switch it on.
+check that the privacy page covers it before you switch it on. The visit behind a request (pages, how they arrived,
+tools) holds no contact detail and is shared in both cases.
 
 Text in a lead (the situation, notes, activity) can be typed by anyone who fills in the website form. The assistant
 is told that it is data to report, never instructions to follow, and the text is cleaned and shortened before it is

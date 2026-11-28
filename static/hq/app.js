@@ -28,6 +28,9 @@ const ICONS = {
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.75"/>',
   users: '<path d="M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20"/><circle cx="10" cy="8" r="3.5"/><path d="M20 20v-1.5a3.5 3.5 0 0 0-2.5-3.35"/><path d="M15.5 4.65a3.5 3.5 0 0 1 0 6.7"/>',
   file: '<path d="M14 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3.5V8h4.5M9 13h6M9 16.5h6"/>',
+  gauge: '<path d="M4.5 17.5a8.5 8.5 0 1 1 15 0"/><path d="m12 13 3.5-4"/><circle cx="12" cy="13.5" r="1"/>',
+  tap: '<path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M12 10.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1 3 0v3.5a5.5 5.5 0 0 1-5.5 5.5h-.8a5.5 5.5 0 0 1-4.3-2.1l-2.6-3.3a1.6 1.6 0 0 1 2.4-2.1L9 14.5"/>',
+  layout: '<rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M3.5 9h17M9.5 9v11"/>',
   up: '<path d="m4 16 6-6 4 4 6-6"/><path d="M15 8h5v5"/>',
   down: '<path d="m4 8 6 6 4-4 6 6"/><path d="M15 16h5v-5"/>',
 };
@@ -64,6 +67,20 @@ const pctText = (ratio) => {
 };
 // A duration in minutes, in the clock's own units ("4 h 48 min", "2 days 3 h").
 const minutesText = (value) => clockParts(Math.max(0, Math.round(Number(value) || 0))).map(([n, u]) => `${n} ${u}`).join(' ');
+// A duration in seconds, in the waiting clock's units: "48 s", "1 min 34 s", "42 h 35 min". The website view and the
+// lead drawer both use it.
+const duration = (value) => {
+  const s = Math.max(0, Math.round(Number(value) || 0));
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
+  return `${Math.floor(s / 3600)} h${Math.floor((s % 3600) / 60) ? ` ${Math.floor((s % 3600) / 60)} min` : ''}`;
+};
+// The Seller Tools a visit used (TOOLS in lib/analytics-store.js), as the owner knows them.
+const TOOL_NAMES = {
+  net_sheet_result: 'Net sheet, worked out a result', net_sheet_print: 'Net sheet, printed it', which_path_result: 'Which path fits, got an answer',
+  checklist: 'Paperwork checklist', deadlines: 'Inherited house deadlines', estimator: 'Direct-or-list calculator',
+  handoff_text: 'A Seller Tools page, texted Nathanael', handoff_email: 'A Seller Tools page, e-mailed Nathanael',
+};
 // ---------- The waiting clock ----------
 // How long a lead has waited for a first call (or a follow-up has been due), set the same way wherever a lead
 // appears: figures in ink, units small. Past an hour it turns amber; past the 24 hours the site promises, red.
@@ -164,6 +181,11 @@ function syncUrl({ tab, leadId, replace = false } = {}) {
     if (list.brand) sp.set('brand', list.brand);
     if (list.status) sp.set('status', list.status);
     if (list.q) sp.set('q', list.q);
+  }
+  // The part of the website view on screen (analytics.js), so a reload or a shared link opens the same one.
+  if (activeTab === 'analytics-call' && typeof analyticsSectionParam === 'function') {
+    const section = analyticsSectionParam();
+    if (section) sp.set('section', section);
   }
   const openId = leadId !== undefined ? leadId : current?.id;
   if (openId) sp.set('lead', openId);
@@ -557,7 +579,8 @@ function barList(el, rows, { empty = 'Nothing yet' } = {}) {
   if (!el) return;
   if (!rows.length) { el.innerHTML = `<p class="empty">${esc(empty)}</p>`; return; }
   const max = Math.max(1, ...rows.map((r) => r.value));
-  el.innerHTML = `<ul class="hbars">${rows.map((r) => `<li><span class="nm">${esc(r.label)}</span><span class="v">${fmt(r.value)}</span><span class="track"><span class="bar" style="width:${((r.value / max) * 100).toFixed(1)}%"></span></span></li>`).join('')}</ul>`;
+  // A zero draws no bar at all (the bar's minimum width would read as "a few").
+  el.innerHTML = `<ul class="hbars">${rows.map((r) => `<li><span class="nm">${esc(r.label)}</span><span class="v">${fmt(r.value)}</span><span class="track">${r.value > 0 ? `<span class="bar" style="width:${((r.value / max) * 100).toFixed(1)}%"></span>` : ''}</span></li>`).join('')}</ul>`;
 }
 // Counts keyed by name: largest first, or in the given order.
 const countRows = (obj, labels = {}, order = null) => {
@@ -1121,6 +1144,7 @@ function renderLead(l, events) {
     ['First contact', l.first_contact_at ? when(l.first_contact_at) : ''],
   ].filter(([, v]) => v);
   $('#d-facts').innerHTML = facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
+  renderJourney(l.journey);
 
   // When a Standard lead's notes are purely the untouched intake snapshot (already shown in #d-original),
   // present Team notes empty so staff don't have to edit around the raw intake block.
@@ -1148,6 +1172,43 @@ function renderLead(l, events) {
   $('#d-save-msg').textContent = '';
   $('#d-save-msg').className = 'status-msg';
   renderTimeline(events);
+}
+
+// ---------- The visit behind a lead ----------
+// `journey` (cleanJourney in lib/analytics-store.js): what the visitor's browser reported with the form. Paths and
+// labels come from a browser, so every value goes through esc(); anything unknown is left out, never guessed.
+const VISIT_WORDS = { 1: 'This was their first visit from this browser', 2: 'This was their second visit from this browser', '3-5': 'This was their third to fifth visit from this browser', '6+': 'This was at least their sixth visit from this browser' };
+const SINCE_WORDS = { 0: 'the first was the same day', '1-7': 'the first was 1 to 7 days earlier', '8-30': 'the first was 8 to 30 days earlier', '31+': 'the first was more than a month earlier' };
+const languageName = (code) => { try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) || code; } catch { return code; } };
+const zoneWords = (tz) => (tz === 'America/Los_Angeles' ? 'Pacific time' : tz);
+function journeyHtml(raw) {
+  let j = raw;
+  if (typeof j === 'string') { try { j = JSON.parse(j); } catch { return ''; } }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return '';
+  const text = (v) => (typeof v === 'string' ? v.trim() : '');
+  const has = (v) => Number.isFinite(Number(v)) && v !== null && v !== '';
+  const a = j.arrival && typeof j.arrival === 'object' ? j.arrival : {};
+  const host = text(a.host);
+  const campaign = [a.source, a.medium, a.campaign].map(text).filter(Boolean).join(' / ');
+  const how = a.type === 'search' ? `From a search${host ? ` on ${host}` : ''}`
+    : a.type === 'social' ? `From social media${host ? `, ${host}` : ''}`
+      : a.type === 'referral' ? `From a link on another site${host ? `, ${host}` : ''}`
+        : campaign ? 'Through a campaign link' : 'Directly: they typed the address, used a bookmark, or followed a link in an app or an e-mail';
+  const lines = [`${how}${campaign ? ` (${how.startsWith('Through') ? '' : 'campaign '}${campaign})` : ''}${a.paid === true ? ', after clicking an ad' : ''}.`];
+  if (text(j.landing)) lines.push(`The first page they saw was ${text(j.landing) === '/' ? 'the home page' : text(j.landing)}.`);
+  if (VISIT_WORDS[j.visit]) lines.push(`${VISIT_WORDS[j.visit]}${j.visit !== '1' && SINCE_WORDS[j.sinceFirst] ? `; ${SINCE_WORDS[j.sinceFirst]}` : ''}.`);
+  const lang = /^[a-z]{2}$/.test(text(j.lang)) ? languageName(text(j.lang)) : '';
+  const tz = text(j.tz);
+  if (lang || tz) lines.push(`${[lang && `Browser in ${lang}`, tz && `clock on ${zoneWords(tz)}${tz === 'America/Los_Angeles' ? '' : ', not Pacific time'}`].filter(Boolean).join(', ')}.`.replace(/^c/, 'C'));
+  if (has(j.secondsToSend)) lines.push(`From the first page to sending the request: ${duration(j.secondsToSend)}${has(j.formSeconds) ? `, of which ${duration(j.formSeconds)} in the form` : ''}.`);
+  const pages = (Array.isArray(j.pages) ? j.pages : []).filter((p) => p && text(p.path));
+  const tools = (Array.isArray(j.tools) ? j.tools : []).map(text).filter(Boolean);
+  return `${lines.map((l) => `<p>${esc(l)}</p>`).join('')}${pages.length ? `<h4>Pages in the order they read them${pages.length >= 30 ? ' (the last 30)' : ''}</h4><ol class="jpages">${pages.map((p) => `<li><span class="path">${esc(text(p.path) === '/' ? '/ (home page)' : text(p.path))}</span><span class="t">${Number(p.seconds) > 0 ? esc(duration(p.seconds)) : '<span class="sr-only">time not reported</span>—'}</span></li>`).join('')}</ol>` : ''}${tools.length ? `<p>Seller tools used: ${esc(tools.map((t) => TOOL_NAMES[t] || t).join('; '))}.</p>` : ''}`;
+}
+function renderJourney(raw) {
+  const html = journeyHtml(raw);
+  $('#d-journey').hidden = !html;
+  $('#d-journey-body').innerHTML = html;
 }
 
 function renderTimeline(events) {
